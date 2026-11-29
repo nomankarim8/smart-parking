@@ -83,7 +83,7 @@ def _request_json(method: str, url: str, **kwargs) -> dict:
 def _bkash_access_token(config: Settings) -> str:
     global _bkash_token, _bkash_token_expires_at
     with _bkash_token_lock:
-        now = datetime.utcnow()
+        now = utc_now_naive()
         if _bkash_token and now + timedelta(minutes=5) < _bkash_token_expires_at:
             return _bkash_token
         response = _request_json(
