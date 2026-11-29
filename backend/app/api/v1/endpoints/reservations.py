@@ -21,6 +21,7 @@ from app.services.plate import normalize
 from app.services.blacklist import active_blacklist_entry
 from app.services.reservations import expire_reservations
 from app.services.activity import create_notification, record_activity
+from app.core.datetime_utils import serialize_utc
 from app.services.sms import (
     SmsDeliveryError,
     normalize_mobile_number,
