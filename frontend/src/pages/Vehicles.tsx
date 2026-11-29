@@ -2,6 +2,7 @@ import { FormEvent, useEffect, useState } from 'react';
 import api from '../services/api';
 import type { Vehicle } from '../types';
 import { Search, Plus, X } from 'lucide-react';
+import { formatDhakaDate } from '../utils/datetime';
 
 type Category = { category_id:number; category_name:string };
 type PaginatedVehicles = { items:Vehicle[]; total:number; page:number; page_size:number; total_pages:number };
@@ -175,7 +176,7 @@ export default function Vehicles() {
                   </td>
 
                   <td className="py-4 text-slate-500">
-                    {new Date(v.created_at).toLocaleDateString()}
+                    {formatDhakaDate(v.created_at)}
                   </td>
                 </tr>
               ))}

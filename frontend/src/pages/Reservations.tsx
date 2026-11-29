@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { QRCodeSVG } from 'qrcode.react';
 import { CalendarClock, Check, Copy, TicketCheck, X } from 'lucide-react';
 import api from '../services/api';
+import { formatDhakaDateTime } from '../utils/datetime';
 import type { Reservation } from '../types';
 
 type Category = { category_id: number; category_name: string };
