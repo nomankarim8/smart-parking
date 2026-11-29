@@ -10,6 +10,7 @@ from app.services.billing import calculate
 from app.schemas.models import EntryIn,EntryOut,ExitIn,ExitOut
 from app.api.deps import current_user,require_roles
 from app.services.activity import create_notification,record_activity
+from app.core.config import settings
 router=APIRouter()
 
 def _raise_entry_conflict(db:Session,plate:str,exc:IntegrityError)->None:
@@ -31,7 +32,7 @@ def entry(payload:EntryIn,db:Session=Depends(get_db),user=Depends(require_roles(
     source_text = payload.raw_ocr_text or payload.license_plate
     parsed = parse_plate(source_text)
     if payload.ocr_confidence is not None and (
-        payload.ocr_confidence < 0.80 or not parsed.get("valid")
+        payload.ocr_confidence < settings.ALPR_CONFIDENCE_THRESHOLD or not parsed.get("valid")
     ):
         raise HTTPException(
             409,
@@ -101,7 +102,7 @@ def entry(payload:EntryIn,db:Session=Depends(get_db),user=Depends(require_roles(
             vehicle_category=parsed.get("vehicle_category"),
             confidence=payload.ocr_confidence or 0,
             image_url=payload.plate_image_url,
-            verification_status="AUTO_ACCEPTED" if (payload.ocr_confidence or 0) >= 0.80 and parsed.get("valid") else "MANUAL_REQUIRED",
+            verification_status="AUTO_ACCEPTED" if (payload.ocr_confidence or 0) >= settings.ALPR_CONFIDENCE_THRESHOLD and parsed.get("valid") else "MANUAL_REQUIRED",
         ))
     create_notification(db,"Parking session started",f"{plate} entered and was assigned slot {slot.slot_number}.","INFO",user.user_id)
     record_activity(db,user.user_id,"PARKING_SESSION_STARTED","PARKING_RECORD",record.record_id,{"plate_number":plate,"slot":slot.slot_number,"blacklist_alert":False})

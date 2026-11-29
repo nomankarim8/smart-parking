@@ -76,6 +76,7 @@ CREATE TABLE IF NOT EXISTS pricing_rules (
   grace_period_minutes INT NOT NULL DEFAULT 15,
   daily_max_charge DECIMAL(10,2) NULL,
   overnight_charge DECIMAL(10,2) NULL,
+  overnight_policy VARCHAR(20) NOT NULL DEFAULT 'per_night',
   is_active BOOLEAN NOT NULL DEFAULT TRUE,
   CONSTRAINT fk_price_category FOREIGN KEY(category_id) REFERENCES vehicle_categories(category_id)
 ) ENGINE=InnoDB;
@@ -184,6 +185,8 @@ CREATE TABLE IF NOT EXISTS notifications (
   notification_id INT AUTO_INCREMENT PRIMARY KEY,
   title VARCHAR(150) NOT NULL, message VARCHAR(500) NOT NULL, severity ENUM('INFO','WARNING','CRITICAL') NOT NULL DEFAULT 'INFO',
   is_read BOOLEAN NOT NULL DEFAULT FALSE, created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, created_by INT NULL,
+  recipient_user_id INT NULL,
+  CONSTRAINT fk_notification_recipient FOREIGN KEY(recipient_user_id) REFERENCES users(user_id) ON DELETE CASCADE,
   CONSTRAINT fk_notification_user FOREIGN KEY(created_by) REFERENCES users(user_id) ON DELETE SET NULL,
   INDEX idx_notification_created(created_at), INDEX idx_notification_unread(is_read)
 ) ENGINE=InnoDB;

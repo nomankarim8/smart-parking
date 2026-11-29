@@ -13,7 +13,7 @@ def bootstrap(db:Session):
     for i,(name,desc,rate,daily) in enumerate(cats,1):
         c=db.query(VehicleCategory).filter_by(category_name=name).first()
         if not c: c=VehicleCategory(category_id=i,category_name=name,description=desc); db.add(c); db.flush()
-        if not db.query(PricingRule).filter_by(category_id=c.category_id).first(): db.add(PricingRule(category_id=c.category_id,hourly_rate=rate,min_charge=rate,grace_period_minutes=15,daily_max_charge=daily,overnight_charge=rate*2))
+        if not db.query(PricingRule).filter_by(category_id=c.category_id).first(): db.add(PricingRule(category_id=c.category_id,hourly_rate=rate,min_charge=rate,grace_period_minutes=15,daily_max_charge=daily,overnight_charge=rate*2,overnight_policy="per_night"))
     db.flush()
     slot_seed=[("A",2,5),("B",1,4),("C",3,2),("D",4,1),("E",5,1)]
     for prefix,cat_id,count in slot_seed:

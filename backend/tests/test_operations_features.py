@@ -16,6 +16,7 @@ from app.models.all_models import (
     ParkingSlot,
     ParkingStatus,
     GatewayPayment,
+    Notification,
     Payment,
     PaymentMethod,
     PaymentStatus,
@@ -383,6 +384,30 @@ def test_exit_keeps_slot_until_cash_payment_is_confirmed():
     engine.dispose()
 
 
+def test_entry_uses_configured_alpr_threshold(monkeypatch):
+    from app.api.v1.endpoints import parking
+
+    engine, session_factory, client = make_client()
+    with session_factory() as db:
+        seed_staff(db)
+        db.commit()
+    monkeypatch.setattr(parking.settings, "ALPR_CONFIDENCE_THRESHOLD", 0.90)
+
+    with client:
+        response = client.post(
+            "/parking/entry",
+            json={
+                "license_plate": "DHAKA METRO GA 12-3456",
+                "raw_ocr_text": "DHAKA METRO GA 12-3456",
+                "ocr_confidence": 0.85,
+                "category_id": 2,
+            },
+        )
+        assert response.status_code == 409
+
+    engine.dispose()
+
+
 def test_entry_rejects_low_confidence_plate_without_creating_session():
     engine, session_factory, client = make_client()
     with session_factory() as db:
@@ -431,5 +456,46 @@ def test_pricing_update_is_written_to_admin_audit():
         audit_rows = client.get("/audit/").json()
         assert audit_rows[0]["action"] == "PRICING_RULE_UPDATED"
         assert audit_rows[0]["details"]["before"]["hourly_rate"] == 50
+
+    engine.dispose()
+
+
+def test_viewer_can_only_list_and_mark_owned_personal_notifications():
+    engine, session_factory, client = make_client()
+    viewer = SimpleNamespace(
+        user_id=7,
+        username="viewer",
+        role=SimpleNamespace(role_name="VIEWER"),
+    )
+    with session_factory() as db:
+        db.add_all([
+            Notification(
+                notification_id=1,
+                title="Global",
+                message="Visible only to operational roles",
+                severity="INFO",
+                recipient_user_id=None,
+            ),
+            Notification(
+                notification_id=2,
+                title="Personal",
+                message="Visible to viewer",
+                severity="INFO",
+                recipient_user_id=7,
+            ),
+        ])
+        db.commit()
+
+    from app.api.v1.endpoints import notifications
+    with session_factory() as db:
+        visible = notifications.list_notifications(db=db, _=viewer)
+        assert [item["notification_id"] for item in visible] == [2]
+        response = notifications.mark_all_read(db=db, _=viewer)
+        assert response == {"ok": True}
+        db.commit()
+        global_row = db.get(Notification, 1)
+        personal_row = db.get(Notification, 2)
+        assert global_row.is_read is False
+        assert personal_row.is_read is True
 
     engine.dispose()

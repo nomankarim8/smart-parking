@@ -8,10 +8,21 @@ from app.models.all_models import Notification
 router = APIRouter()
 
 
+def _role_name(user) -> str:
+    return getattr(getattr(user, "role", None), "role_name", "")
+
+
+def _visible_notification_query(db: Session, user):
+    query = db.query(Notification)
+    if _role_name(user) in {"SUPER_ADMIN", "ADMIN", "OPERATOR"}:
+        return query
+    return query.filter(Notification.recipient_user_id == user.user_id)
+
+
 @router.get("/")
 def list_notifications(db: Session = Depends(get_db), _=Depends(current_user)):
     notifications = (
-        db.query(Notification)
+        _visible_notification_query(db, _)
         .order_by(Notification.created_at.desc(), Notification.notification_id.desc())
         .limit(100)
         .all()
@@ -38,6 +49,8 @@ def mark_read(
     notification = db.get(Notification, notification_id)
     if not notification:
         raise HTTPException(404, "Notification not found")
+    if _role_name(_) not in {"SUPER_ADMIN", "ADMIN", "OPERATOR"} and notification.recipient_user_id != _.user_id:
+        raise HTTPException(404, "Notification not found")
     notification.is_read = True
     db.commit()
     return {"notification_id": notification_id, "is_read": True}
@@ -45,7 +58,8 @@ def mark_read(
 
 @router.post("/read-all")
 def mark_all_read(db: Session = Depends(get_db), _=Depends(current_user)):
-    db.query(Notification).filter_by(is_read=False).update(
+    query = _visible_notification_query(db, _).filter_by(is_read=False)
+    query.update(
         {Notification.is_read: True},
         synchronize_session=False,
     )

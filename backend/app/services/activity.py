@@ -26,6 +26,7 @@ def create_notification(
     message: str,
     severity: str = "INFO",
     user_id: int | None = None,
+    recipient_user_id: int | None = None,
 ) -> None:
     db.add(
         Notification(
@@ -33,5 +34,6 @@ def create_notification(
             message=message,
             severity=severity,
             created_by=user_id,
+            recipient_user_id=recipient_user_id,
         )
     )
