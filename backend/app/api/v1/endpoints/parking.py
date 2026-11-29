@@ -12,6 +12,7 @@ from app.api.deps import current_user,require_roles
 from app.services.activity import create_notification,record_activity
 from app.core.config import settings
 from app.core.datetime_utils import serialize_utc
+from app.core.datetime_utils import utc_now_naive
 router=APIRouter()
 
 def _raise_entry_conflict(db:Session,plate:str,exc:IntegrityError)->None:
@@ -83,7 +84,7 @@ def entry(payload:EntryIn,db:Session=Depends(get_db),user=Depends(require_roles(
     slot=db.query(ParkingSlot).filter(ParkingSlot.category_id==vehicle.category_id,ParkingSlot.status==SlotStatus.AVAILABLE).order_by(ParkingSlot.slot_number).with_for_update().first()
     if not slot: raise HTTPException(409,"Parking Full - No Available Slot for this category")
     slot.status=SlotStatus.OCCUPIED; slot.current_vehicle_id=vehicle.vehicle_id
-    record=ParkingRecord(vehicle_id=vehicle.vehicle_id,slot_id=slot.slot_id,entry_time=datetime.utcnow(),raw_ocr_text=payload.raw_ocr_text,ocr_confidence=payload.ocr_confidence,entry_image_url=payload.entry_image_url,plate_image_url=payload.plate_image_url); db.add(record)
+    record=ParkingRecord(vehicle_id=vehicle.vehicle_id,slot_id=slot.slot_id,entry_time=utc_now_naive(),raw_ocr_text=payload.raw_ocr_text,ocr_confidence=payload.ocr_confidence,entry_image_url=payload.entry_image_url,plate_image_url=payload.plate_image_url); db.add(record)
     try:
         db.flush()
     except IntegrityError as exc:
@@ -129,7 +130,7 @@ def exit_vehicle(payload:ExitIn,db:Session=Depends(get_db),user=Depends(require_
     if not record: raise HTTPException(404,"Active parking record not found")
     if db.query(Payment).filter_by(record_id=record.record_id).first():
         raise HTTPException(409,"An exit payment is already pending for this parking session.")
-    exit_time=datetime.utcnow(); details=calculate(db,vehicle.category_id,record.entry_time,exit_time); discount=max(0,float(payload.discount)); net=max(0,details["amount"]-discount)
+    exit_time=utc_now_naive(); details=calculate(db,vehicle.category_id,record.entry_time,exit_time); discount=max(0,float(payload.discount)); net=max(0,details["amount"]-discount)
     if discount > details["amount"]:
         raise HTTPException(422, "Discount cannot exceed the parking fee.")
     record.exit_time=exit_time; record.exit_image_url=payload.exit_image_url

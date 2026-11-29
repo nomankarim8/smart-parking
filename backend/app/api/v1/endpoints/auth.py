@@ -14,6 +14,7 @@ from datetime import datetime
 from threading import Lock
 from datetime import timedelta
 from app.core.datetime_utils import utc_now
+from app.core.datetime_utils import utc_now_naive
 router=APIRouter()
 _login_attempts: dict[str, dict] = {}
 _login_attempts_lock = Lock()
@@ -80,7 +81,7 @@ def change_password(payload:PasswordChange,db:Session=Depends(get_db),user=Depen
         raise HTTPException(422,"New password must not reuse a recent password")
     old_hash=user.password_hash
     user.password_hash=hash_password(payload.new_password)
-    user.password_changed_at=datetime.utcnow()
+    user.password_changed_at=utc_now_naive()
     user.password_version+=1
     user.must_change_password=False
     db.add(PasswordHistory(user_id=user.user_id,password_hash=old_hash))

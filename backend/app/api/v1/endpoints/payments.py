@@ -32,6 +32,7 @@ from app.services.payment_gateways import (
     verify_gateway_payment,
 )
 from app.core.datetime_utils import serialize_utc
+from app.core.datetime_utils import utc_now_naive
 
 router = APIRouter()
 
@@ -205,7 +206,7 @@ def _record_provider_result(
     attempt.provider_reference = verified["transaction_reference"][:120]
     payment.payment_status = PaymentStatus.PAID
     payment.payment_method = PaymentMethod.MOBILE_BANKING
-    payment.payment_time = datetime.utcnow()
+    payment.payment_time = utc_now_naive()
     payment.transaction_reference = attempt.provider_reference
     _complete_paid_parking_session(db, payment)
     create_notification(
@@ -358,7 +359,7 @@ def pending_wallet_payments(
             "transaction_id": row.transaction_id,
             "payer_wallet_masked": row.payer_wallet_masked,
             "status": row.status,
-            "submitted_at": row.submitted_at.isoformat(),
+            "submitted_at": serialize_utc(row.submitted_at),
         }
         for row in rows
     ]
@@ -394,7 +395,7 @@ def review_wallet_payment(
 
     submission.status = payload.decision
     submission.verified_by = user.user_id
-    submission.verified_at = datetime.utcnow()
+    submission.verified_at = utc_now_naive()
     submission.verification_note = payload.note.strip()
     if payload.decision == "VERIFIED":
         if payment.payment_status not in (PaymentStatus.PENDING, PaymentStatus.FAILED):
@@ -466,7 +467,7 @@ def create_checkout(
     attempt = GatewayPayment(
         payment_id=payment.payment_id,
         provider=payload.provider.value,
-        invoice_number=f"SP{payment.payment_id:08d}{int(datetime.utcnow().timestamp())}",
+        invoice_number=f"SP{payment.payment_id:08d}{int(utc_now_naive().timestamp())}",
         status="INITIATED",
     )
     payment.payment_method = PaymentMethod.MOBILE_BANKING
@@ -627,7 +628,7 @@ def complete_demo_payment(
 
     if payload.outcome == DemoOutcome.APPROVED:
         payment.payment_status = PaymentStatus.PAID
-        payment.payment_time = datetime.utcnow()
+        payment.payment_time = utc_now_naive()
         payment.transaction_reference = f"DEMO-{record_id}-{int(payment.payment_time.timestamp())}"
         _complete_paid_parking_session(db, payment)
         create_notification(
@@ -685,7 +686,7 @@ def confirm_cash_payment(
         raise HTTPException(409, f"Payment cannot be confirmed from {payment.payment_status.value}")
 
     payment.payment_status = PaymentStatus.PAID
-    payment.payment_time = datetime.utcnow()
+    payment.payment_time = utc_now_naive()
     payment.transaction_reference = f"CASH-{payment.payment_id}-{int(payment.payment_time.timestamp())}"
     _complete_paid_parking_session(db, payment)
     create_notification(

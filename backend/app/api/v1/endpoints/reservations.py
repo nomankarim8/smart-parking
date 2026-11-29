@@ -22,6 +22,7 @@ from app.services.blacklist import active_blacklist_entry
 from app.services.reservations import expire_reservations
 from app.services.activity import create_notification, record_activity
 from app.core.datetime_utils import serialize_utc
+from app.core.datetime_utils import utc_now_naive
 from app.services.sms import (
     SmsDeliveryError,
     normalize_mobile_number,
@@ -71,7 +72,7 @@ def create_reservation(
     db: Session = Depends(get_db),
     user=Depends(require_roles("SUPER_ADMIN", "ADMIN", "OPERATOR")),
 ):
-    now = datetime.utcnow()
+    now = utc_now_naive()
     expire_reservations(db, now)
     category = db.get(VehicleCategory, payload.category_id)
     if not category:
@@ -161,7 +162,7 @@ def check_in_reservation(
     db: Session = Depends(get_db),
     user=Depends(require_roles("SUPER_ADMIN", "ADMIN", "OPERATOR")),
 ):
-    now = datetime.utcnow()
+    now = utc_now_naive()
     expire_reservations(db, now)
     token_hash = hashlib.sha256(payload.token.encode("utf-8")).hexdigest()
     reservation = (
