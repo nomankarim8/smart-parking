@@ -14,6 +14,8 @@ class Settings(BaseSettings):
     PASSWORD_MIN_LENGTH: int = 12
     ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 1440
+    LOGIN_MAX_ATTEMPTS: int = 5
+    LOGIN_LOCKOUT_MINUTES: int = 15
     CORS_ORIGINS: list[str] = ["http://localhost:5173"]
     OCR_ENABLED: bool = True
     PLATE_MODEL_PATH: str = "../ai-models/plate_yolo.pt"

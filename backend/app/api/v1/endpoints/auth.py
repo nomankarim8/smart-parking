@@ -11,11 +11,43 @@ from app.services.activity import record_activity
 from app.models.all_models import PasswordHistory
 from app.core.config import settings
 from datetime import datetime
+from threading import Lock
+from datetime import timedelta
+from app.core.datetime_utils import utc_now
 router=APIRouter()
+_login_attempts: dict[str, dict] = {}
+_login_attempts_lock = Lock()
+
+def _login_guard(username: str) -> None:
+    now = utc_now()
+    with _login_attempts_lock:
+        state = _login_attempts.get(username)
+        if state and state["locked_until"] > now:
+            raise HTTPException(429, "Too many login attempts. Try again later.")
+        if state and state["locked_until"] <= now:
+            _login_attempts.pop(username, None)
+
+def _login_failed(username: str) -> None:
+    now = utc_now()
+    with _login_attempts_lock:
+        state = _login_attempts.setdefault(username, {"count": 0, "locked_until": now})
+        state["count"] += 1
+        if state["count"] >= settings.LOGIN_MAX_ATTEMPTS:
+            state["locked_until"] = now + timedelta(minutes=settings.LOGIN_LOCKOUT_MINUTES)
+
+def _login_succeeded(username: str) -> None:
+    with _login_attempts_lock:
+        _login_attempts.pop(username, None)
+
 @router.post("/login",response_model=TokenResponse)
 def login(payload:LoginRequest,db:Session=Depends(get_db)):
+    username=payload.username.strip().lower()
+    _login_guard(username)
     u=db.query(User).filter_by(username=payload.username).first()
-    if not u or not u.is_active or not verify_password(payload.password,u.password_hash): raise HTTPException(401,"Incorrect username or password")
+    if not u or not u.is_active or not verify_password(payload.password,u.password_hash):
+        _login_failed(username)
+        raise HTTPException(401,"Incorrect username or password")
+    _login_succeeded(username)
     token=create_access_token(u.username,u.password_version); return {"access_token":token,"token_type":"bearer","user":{"id":u.user_id,"username":u.username,"name":u.full_name,"role":u.role.role_name,"must_change_password":u.must_change_password}}
 @router.get("/me")
 def me(user=Depends(current_user)): return {"id":user.user_id,"username":user.username,"name":user.full_name,"role":user.role.role_name,"email":user.email,"must_change_password":user.must_change_password}
