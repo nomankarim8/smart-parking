@@ -6,6 +6,7 @@ from app.services.plate import normalize
 from app.api.deps import current_user,require_roles
 from app.schemas.models import BlacklistCreate,BlacklistUpdate
 from app.services.activity import record_activity
+from app.core.datetime_utils import serialize_utc
 router=APIRouter()
 
 @router.get("/")
@@ -22,7 +23,7 @@ def list_blacklist(
         plate=normalize(query)
         rows=rows.filter(Blacklist.plate_number.contains(plate))
     return [
-        {"id":b.blacklist_id,"plate_number":b.plate_number,"reason":b.reason,"notes":b.notes,"is_active":b.is_active,"created_at":b.created_at.isoformat(),"added_by":b.added_by}
+        {"id":b.blacklist_id,"plate_number":b.plate_number,"reason":b.reason,"notes":b.notes,"is_active":b.is_active,"created_at":serialize_utc(b.created_at),"added_by":b.added_by}
         for b in rows.order_by(Blacklist.blacklist_id.desc()).limit(500).all()
     ]
 
