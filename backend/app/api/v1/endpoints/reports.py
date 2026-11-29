@@ -11,6 +11,7 @@ from app.api.deps import current_user
 from app.services.reporting import reporting_window
 from app.services.reporting_pdf import build_parking_history_pdf
 from datetime import datetime
+from app.core.datetime_utils import serialize_utc, utc_now
 router=APIRouter()
 
 def safe_csv_cell(value):
@@ -70,8 +71,8 @@ def history(
                 "plate":row.vehicle.normalized_plate,
                 "category":row.vehicle.category.category_name,
                 "slot":row.slot.slot_number,
-                "entry_time":row.entry_time.isoformat(),
-                "exit_time":row.exit_time.isoformat() if row.exit_time else None,
+                "entry_time":serialize_utc(row.entry_time),
+                "exit_time":serialize_utc(row.exit_time),
                 "status":row.status.value,
                 "payment_status":payment_status.value if payment_status else None,
             }
@@ -94,7 +95,7 @@ def csv_export(
     out=StringIO(); w=csv.writer(out); w.writerow(["Parking ID","Plate","Category","Slot","Entry","Exit","Status","Payment status"])
     records=query.add_columns(Payment.payment_status).order_by(ParkingRecord.record_id.desc()).limit(5000)
     for r,payment_status in records:
-        w.writerow([safe_csv_cell(v) for v in [r.record_id,r.vehicle.plate_number,r.vehicle.category.category_name,r.slot.slot_number,r.entry_time,r.exit_time or "",r.status.value,payment_status.value if payment_status else ""]])
+        w.writerow([safe_csv_cell(v) for v in [r.record_id,r.vehicle.plate_number,r.vehicle.category.category_name,r.slot.slot_number,serialize_utc(r.entry_time),serialize_utc(r.exit_time) or "",r.status.value,payment_status.value if payment_status else ""]])
     out.seek(0); return StreamingResponse(iter([out.getvalue()]),media_type="text/csv",headers={"Content-Disposition":"attachment; filename=parking_history.csv"})
 
 @router.get("/history.pdf")
@@ -116,8 +117,8 @@ def pdf_export(
             "plate":row.vehicle.normalized_plate,
             "category":row.vehicle.category.category_name,
             "slot":row.slot.slot_number,
-            "entry_time":row.entry_time.isoformat(sep=" ",timespec="minutes"),
-            "exit_time":row.exit_time.isoformat(sep=" ",timespec="minutes") if row.exit_time else None,
+            "entry_time":serialize_utc(row.entry_time),
+            "exit_time":serialize_utc(row.exit_time),
             "status":row.status.value,
             "payment_status":payment_state.value if payment_state else None,
         }
@@ -135,7 +136,7 @@ def pdf_export(
             start_date=range_start.isoformat(),
             end_date=range_end.isoformat(),
             filters=filters,
-            generated_at=datetime.utcnow(),
+            generated_at=utc_now(),
         )
     except FileNotFoundError as exc:
         raise HTTPException(500,"Configured PDF font could not be loaded") from exc

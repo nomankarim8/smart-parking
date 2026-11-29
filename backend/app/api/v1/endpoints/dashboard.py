@@ -7,6 +7,7 @@ from app.models.all_models import ParkingSlot,SlotStatus,ParkingRecord,ParkingSt
 from app.api.deps import current_user
 from app.services.reservations import expire_reservations
 from app.services.reporting import reporting_window
+from app.core.datetime_utils import serialize_utc, utc_now_naive
 router=APIRouter()
 @router.get("/stats")
 def stats(start_date:date|None=None,end_date:date|None=None,db:Session=Depends(get_db),_=Depends(current_user)):
@@ -24,7 +25,7 @@ def forecast(hours:int=24,db:Session=Depends(get_db),_=Depends(current_user)):
     if hours < 1 or hours > 48:
         from fastapi import HTTPException
         raise HTTPException(400,"hours must be between 1 and 48")
-    now=datetime.utcnow()
+    now=utc_now_naive()
     window_start=(now-timedelta(days=56)).replace(minute=0,second=0,microsecond=0)
     window_end=now.replace(minute=0,second=0,microsecond=0)+timedelta(hours=1)
     records=db.query(ParkingRecord.entry_time,ParkingRecord.exit_time).filter(
@@ -72,7 +73,7 @@ def forecast(hours:int=24,db:Session=Depends(get_db),_=Depends(current_user)):
             and (window_start+timedelta(hours=index)).hour==bucket.hour
         ]
         periods.append({
-            "hour":bucket.isoformat()+"Z",
+            "hour":serialize_utc(bucket),
             "expected_arrivals":round(sum(arrival_samples)/len(arrival_samples),1) if arrival_samples else 0.0,
             "expected_occupied_slots":round(predicted_occupied,1),
             "expected_occupancy_percent":round(occupancy_percent,1),
