@@ -31,6 +31,7 @@ from app.services.payment_gateways import (
     verified_amount_matches,
     verify_gateway_payment,
 )
+from app.core.datetime_utils import serialize_utc
 
 router = APIRouter()
 
@@ -117,8 +118,8 @@ def receipt_data(payment: Payment) -> dict:
         "record_id": record.record_id,
         "plate_number": record.vehicle.plate_number,
         "slot": record.slot.slot_number,
-        "entry_time": record.entry_time.isoformat(),
-        "exit_time": record.exit_time.isoformat() if record.exit_time else None,
+        "entry_time": serialize_utc(record.entry_time),
+        "exit_time": serialize_utc(record.exit_time),
         "duration_minutes": payment.total_duration_minutes,
         "gross_amount": float(payment.gross_amount),
         "discount_amount": float(payment.discount_amount),
@@ -127,7 +128,7 @@ def receipt_data(payment: Payment) -> dict:
         "payment_provider": gateway.provider if gateway else None,
         "payment_status": payment.payment_status.value,
         "transaction_reference": payment.transaction_reference,
-        "payment_time": payment.payment_time.isoformat() if payment.payment_time else None,
+        "payment_time": serialize_utc(payment.payment_time),
     }
 
 

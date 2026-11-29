@@ -1,5 +1,5 @@
 from fastapi import FastAPI
-from datetime import datetime, timezone
+from app.core.datetime_utils import serialize_utc, utc_now
 from sqlalchemy import text
 from fastapi.middleware.cors import CORSMiddleware
 from app.core.config import settings
@@ -33,7 +33,7 @@ def health():
     return {
         "status": status,
         "database": database_status,
-        "checked_at": datetime.now(timezone.utc).isoformat(),
+        "checked_at": serialize_utc(utc_now()),
     }
  
 if __name__ == "__main__":

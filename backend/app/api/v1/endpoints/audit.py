@@ -4,6 +4,7 @@ from sqlalchemy.orm import Session
 from app.api.deps import require_roles
 from app.core.database import get_db
 from app.models.all_models import ActivityLog
+from app.core.datetime_utils import serialize_utc
 
 router = APIRouter()
 
@@ -28,7 +29,7 @@ def activity_history(
             "entity_type": row.entity_type,
             "entity_id": row.entity_id,
             "details": row.details or {},
-            "created_at": row.created_at.isoformat(),
+            "created_at": serialize_utc(row.created_at),
         }
         for row in rows
     ]

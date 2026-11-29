@@ -17,6 +17,7 @@ from app.models.all_models import Camera, CameraRole, CameraStatus, CameraType, 
 from app.services.activity import record_activity
 from app.services.camera_sources import decrypt_camera_source, encrypt_camera_source, validate_camera_source
 from app.services.media import camera_demo_root
+from app.core.datetime_utils import serialize_utc
 
 router = APIRouter()
 CAMERA_VIDEO_DIR = camera_demo_root()
@@ -33,8 +34,8 @@ def serialize(camera: Camera) -> dict:
         "camera_type": camera.camera_type.value,
         "stream_configured": bool(camera.stream_url),
         "status": camera.status.value,
-        "created_at": camera.created_at.isoformat() if camera.created_at else None,
-        "updated_at": camera.updated_at.isoformat() if camera.updated_at else None,
+        "created_at": serialize_utc(camera.created_at),
+        "updated_at": serialize_utc(camera.updated_at),
     }
 
 

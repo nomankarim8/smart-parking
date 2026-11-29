@@ -4,6 +4,7 @@ from sqlalchemy.orm import Session
 from app.api.deps import current_user
 from app.core.database import get_db
 from app.models.all_models import Notification
+from app.core.datetime_utils import serialize_utc
 
 router = APIRouter()
 
@@ -34,7 +35,7 @@ def list_notifications(db: Session = Depends(get_db), _=Depends(current_user)):
             "message": item.message,
             "severity": item.severity,
             "is_read": item.is_read,
-            "created_at": item.created_at.isoformat(),
+            "created_at": serialize_utc(item.created_at),
         }
         for item in notifications
     ]

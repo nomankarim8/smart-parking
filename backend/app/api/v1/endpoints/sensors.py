@@ -14,6 +14,7 @@ from app.models.all_models import (
     SlotStatus,
 )
 from app.services.activity import create_notification,record_activity
+from app.core.datetime_utils import serialize_utc
 
 router = APIRouter()
 
@@ -103,7 +104,7 @@ def sensor_events(
             "previous_status": event.previous_status,
             "new_status": event.new_status,
             "source": event.source,
-            "created_at": event.created_at.isoformat(),
+            "created_at": serialize_utc(event.created_at),
         }
         for event in events
     ]

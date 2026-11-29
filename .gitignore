@@ -6,6 +6,8 @@ venv/
 node_modules/
 dist/
 backend/uploads/*
+backend/app/uploads/*
+!backend/app/uploads/.gitkeep
 !backend/uploads/vehicles/.gitkeep
 !backend/uploads/plates/.gitkeep
 *.log
