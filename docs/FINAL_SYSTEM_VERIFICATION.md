@@ -1,5 +1,15 @@
 # Final system verification
 
+## Remediation verification — 2026-11-29
+
+- Backend: 75 passed, 2 skipped.
+- Frontend lint: passed.
+- Frontend production build: passed.
+- `pip check`: no broken requirements.
+- Docker CLI: unavailable; build/start NOT TESTED.
+- MariaDB concurrency: skipped until a disposable `smart_parking_test_*` database is configured.
+- Real hardware/AI/merchant testing: NOT TESTED or blocked by external dependencies.
+
 ## Latest verification update — 2026-11-02
 
 This checkout is **PARTIALLY READY**, not functionally complete or ready for a
