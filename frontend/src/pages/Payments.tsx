@@ -2,6 +2,7 @@ import { FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { ReceiptText, RefreshCw, WalletCards } from 'lucide-react';
 import api from '../services/api';
 import { useAuth } from '../context/AuthContext';
+import { formatDhakaDateTime } from '../utils/datetime';
 
 type DuePayment = { record_id: number; plate_number: string; amount_due: number; payment_status: 'PENDING' | 'FAILED' };
 type Receipt = { receipt_number: string; record_id: number; plate_number: string; slot: string; duration_minutes: number; gross_amount: number; discount_amount: number; net_amount: number; payment_method: string; payment_status: string; transaction_reference: string | null };
@@ -243,7 +244,7 @@ export default function Payments() {
       {canVerify && <section className="glass mt-5 overflow-hidden rounded-2xl">
         <div className="border-b border-slate-800 p-5"><h2 className="font-bold text-white">Personal-wallet verification queue</h2><p className="mt-1 text-xs text-slate-500">Compare each submitted ID and amount to the receiving wallet history before verifying.</p></div>
         {pendingReviews.length ? <div className="divide-y divide-slate-800/70">{pendingReviews.map(submission => <article key={submission.submission_id} className="flex flex-wrap items-center gap-3 p-4">
-          <div className="min-w-48 flex-1"><div className="font-bold text-white">{submission.plate_number} · {submission.method.replace('_PERSONAL', '')}</div><div className="mt-1 break-all font-mono text-xs text-cyan-200">{submission.transaction_id}</div><div className="mt-1 text-xs text-slate-500">Record #{submission.record_id} · Submitted {new Date(submission.submitted_at).toLocaleString()}</div></div>
+          <div className="min-w-48 flex-1"><div className="font-bold text-white">{submission.plate_number} · {submission.method.replace('_PERSONAL', '')}</div><div className="mt-1 break-all font-mono text-xs text-cyan-200">{submission.transaction_id}</div><div className="mt-1 text-xs text-slate-500">Record #{submission.record_id} ·           Submitted {formatDhakaDateTime(submission.submitted_at)}</div></div>
           <div className="text-sm font-bold text-amber-200">Due ৳{submission.amount_due.toFixed(2)} · Sent ৳{submission.submitted_amount.toFixed(2)}</div>
           {submission.payer_wallet_masked && <span className="text-xs text-slate-500">{submission.payer_wallet_masked}</span>}
           <div className="flex gap-2"><button type="button" disabled={!!busy} onClick={() => openWalletReview(submission, 'VERIFIED')} className="rounded-lg bg-emerald-500/10 px-3 py-2 text-xs font-bold text-emerald-200 disabled:opacity-40">Verify</button><button type="button" disabled={!!busy} onClick={() => openWalletReview(submission, 'REJECTED')} className="rounded-lg bg-rose-500/10 px-3 py-2 text-xs font-bold text-rose-200 disabled:opacity-40">Reject</button></div>

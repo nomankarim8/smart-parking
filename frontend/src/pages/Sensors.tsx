@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Radio, RefreshCw } from 'lucide-react';
 import api from '../services/api';
+import { formatDhakaDateTime } from '../utils/datetime';
 import type { Slot } from '../types';
 
 type Event = {event_id:number;slot_number:string;previous_status:string;new_status:string;source:string;created_at:string};
