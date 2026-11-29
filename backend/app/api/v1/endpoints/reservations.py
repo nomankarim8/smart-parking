@@ -39,8 +39,8 @@ def reservation_data(reservation: Reservation) -> dict:
         "category": reservation.vehicle.category.category_name,
         "slot": reservation.slot.slot_number,
         "status": reservation.status,
-        "created_at": f"{reservation.created_at.isoformat()}Z",
-        "expires_at": f"{reservation.expires_at.isoformat()}Z",
+        "created_at": serialize_utc(reservation.created_at),
+        "expires_at": serialize_utc(reservation.expires_at),
     }
 
 
@@ -130,7 +130,7 @@ def create_reservation(
     slot.status = SlotStatus.RESERVED
     db.add(reservation)
     db.flush()
-    create_notification(db, "Reservation confirmed", f"{vehicle.plate_number} reserved slot {slot.slot_number} until {reservation.expires_at.isoformat()}Z.", "INFO", user.user_id)
+    create_notification(db, "Reservation confirmed", f"{vehicle.plate_number} reserved slot {slot.slot_number} until {serialize_utc(reservation.expires_at)}.", "INFO", user.user_id)
     record_activity(db, user.user_id, "RESERVATION_CREATED", "RESERVATION", reservation.reservation_id, {"plate_number": vehicle.plate_number, "slot": slot.slot_number})
     db.commit()
     db.refresh(reservation)
@@ -234,7 +234,7 @@ def check_in_reservation(
         "record_id": record.record_id,
         "license_plate": vehicle.plate_number,
         "slot": slot.slot_number,
-        "entry_time": record.entry_time.isoformat(),
+        "entry_time": serialize_utc(record.entry_time),
         "status": record.status.value,
         "reservation_id": reservation.reservation_id,
         "checked_in_by": user.username,
