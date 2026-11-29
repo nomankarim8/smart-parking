@@ -12,6 +12,7 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import padding
 
 from app.core.config import Settings, settings
+from app.core.datetime_utils import utc_now_naive
 from app.models.all_models import GatewayPayment
 
 _bkash_token: str | None = None
