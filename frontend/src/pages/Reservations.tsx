@@ -138,7 +138,7 @@ export default function Reservations() {
             <div className="mx-auto w-fit rounded-xl bg-white p-3">
               <QRCodeSVG value={issuedPass.check_in_token} size={200} level="M" />
             </div>
-            <p className="mt-3 text-center text-xs text-slate-400">Present this QR at Vehicle Entry before {new Date(issuedPass.expires_at).toLocaleTimeString()}.</p>
+            <p className="mt-3 text-center text-xs text-slate-400">            Present this QR at Vehicle Entry before {formatDhakaDateTime(issuedPass.expires_at)}.</p>
             {issuedPass.sms_delivery&&<p className={`mt-2 text-center text-xs ${issuedPass.sms_delivery.status==='queued'?'text-emerald-300':issuedPass.sms_delivery.status==='failed'?'text-rose-300':'text-amber-300'}`}>{issuedPass.sms_delivery.message}</p>}
             <div className="mt-3 flex gap-2">
               <button type="button" onClick={copyToken} className="flex flex-1 items-center justify-center gap-2 rounded-lg border border-slate-700 px-3 py-2 text-xs font-bold text-slate-200"><Copy size={14} /> Copy pass token</button>
@@ -168,7 +168,7 @@ export default function Reservations() {
                 {reservations.map((reservation) => <tr key={reservation.reservation_id}>
                   <td className="px-5 py-4"><div className="font-bold text-white">{reservation.plate_number}</div><div className="text-xs text-slate-500">{reservation.category}</div></td>
                   <td className="px-4 py-4 font-semibold text-slate-300">{reservation.slot}</td>
-                  <td className="px-4 py-4 text-xs text-slate-400">{new Date(reservation.expires_at).toLocaleString()}</td>
+                  <td className="px-4 py-4 text-xs text-slate-400">                  {formatDhakaDateTime(reservation.expires_at)}</td>
                   <td className="px-4 py-4"><span className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${reservation.status === 'BOOKED' ? 'bg-amber-400/10 text-amber-300' : reservation.status === 'CHECKED_IN' ? 'bg-emerald-400/10 text-emerald-300' : 'bg-slate-700/60 text-slate-400'}`}>{reservation.status.replace('_', ' ')}</span></td>
                   <td className="px-4 py-4">{reservation.status === 'BOOKED' && <button type="button" onClick={() => void cancelReservation(reservation.reservation_id)} className="inline-flex items-center gap-1 rounded-lg border border-rose-400/20 px-2.5 py-1.5 text-xs font-bold text-rose-300 hover:bg-rose-400/10"><X size={13} /> Cancel</button>}</td>
                 </tr>)}

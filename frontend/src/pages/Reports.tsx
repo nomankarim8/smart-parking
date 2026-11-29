@@ -199,8 +199,8 @@ export default function Reports() {
                       <td className="py-4 font-bold text-indigo-300">{item.plate}</td>
                       <td className="py-4 text-slate-400">{item.category}</td>
                       <td className="py-4 text-slate-300">{item.slot}</td>
-                      <td className="py-4 text-slate-500">{new Date(item.entry_time).toLocaleString()}</td>
-                      <td className="py-4 text-slate-500">{item.exit_time ? new Date(item.exit_time).toLocaleString() : '—'}</td>
+                      <td className="py-4 text-slate-500">                      {formatDhakaDateTime(item.entry_time)}</td>
+                      <td className="py-4 text-slate-500">                      {formatDhakaDateTime(item.exit_time)}</td>
                       <td className="py-4 text-slate-300">{item.status}</td>
                       <td className="py-4 text-slate-300">{item.payment_status || '—'}</td>
                     </tr>

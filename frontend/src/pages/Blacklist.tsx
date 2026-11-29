@@ -116,7 +116,7 @@ export default function Blacklist() {
                         <td className="px-5 py-4 font-black text-rose-300">{row.plate_number}</td>
                         <td className="py-4 text-slate-400">{row.reason}</td>
                         <td className="py-4 text-xs text-slate-400">{row.is_active ? 'ACTIVE' : 'ARCHIVED'}</td>
-                        <td className="py-4 text-xs text-slate-500">{new Date(row.created_at).toLocaleDateString()}</td>
+                        <td className="py-4 text-xs text-slate-500">                        {formatDhakaDate(row.created_at)}</td>
                         <td className="py-4">
                           {row.is_active && <button type="button" onClick={() => void deactivate(row)} className="inline-flex items-center gap-1 rounded-lg border border-white/10 px-2.5 py-1.5 text-xs font-bold text-slate-300 hover:bg-white/5"><Archive size={13} /> Archive</button>}
                         </td>
