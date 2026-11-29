@@ -152,7 +152,7 @@ def exit_vehicle(payload:ExitIn,db:Session=Depends(get_db),user=Depends(require_
     return {"record_id":record.record_id,"license_plate":vehicle.plate_number,"slot":slot.slot_number,"entry_time":record.entry_time,"exit_time":exit_time,"duration_minutes":details["minutes"],"gross_amount":details["amount"],"discount_amount":discount,"net_amount":net,"payment_status":pm.payment_status.value,"payment_method":payment_method.value}
 @router.get("/active")
 def active(db:Session=Depends(get_db),_=Depends(current_user)):
-    records=db.query(ParkingRecord).filter_by(status=ParkingStatus.PARKED).order_by(ParkingRecord.entry_time.desc()).all(); return [{"record_id":r.record_id,"plate":r.vehicle.plate_number,"slot":r.slot.slot_number,"category":r.vehicle.category.category_name,"entry_time":r.entry_time.isoformat()} for r in records]
+    records=db.query(ParkingRecord).filter_by(status=ParkingStatus.PARKED).order_by(ParkingRecord.entry_time.desc()).all(); return [{"record_id":r.record_id,"plate":r.vehicle.plate_number,"slot":r.slot.slot_number,"category":r.vehicle.category.category_name,"entry_time":serialize_utc(r.entry_time)} for r in records]
 @router.get("/history")
 def history(
     page:int=Query(default=1,ge=1),
@@ -165,7 +165,7 @@ def history(
     if paginated:
         total=query.count()
         records=query.offset((page-1)*page_size).limit(page_size).all()
-        items=[{"record_id":r.record_id,"plate":r.vehicle.plate_number,"slot":r.slot.slot_number,"category":r.vehicle.category.category_name,"entry_time":r.entry_time.isoformat(),"exit_time":r.exit_time.isoformat() if r.exit_time else None,"status":r.status.value} for r in records]
+        items=[{"record_id":r.record_id,"plate":r.vehicle.plate_number,"slot":r.slot.slot_number,"category":r.vehicle.category.category_name,"entry_time":serialize_utc(r.entry_time),"exit_time":serialize_utc(r.exit_time),"status":r.status.value} for r in records]
         return {"items":items,"total":total,"page":page,"page_size":page_size,"total_pages":(total+page_size-1)//page_size}
     records=query.limit(500).all()
-    return [{"record_id":r.record_id,"plate":r.vehicle.plate_number,"slot":r.slot.slot_number,"category":r.vehicle.category.category_name,"entry_time":r.entry_time.isoformat(),"exit_time":r.exit_time.isoformat() if r.exit_time else None,"status":r.status.value} for r in records]
+    return [{"record_id":r.record_id,"plate":r.vehicle.plate_number,"slot":r.slot.slot_number,"category":r.vehicle.category.category_name,"entry_time":serialize_utc(r.entry_time),"exit_time":serialize_utc(r.exit_time),"status":r.status.value} for r in records]
