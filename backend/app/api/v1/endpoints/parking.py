@@ -11,6 +11,7 @@ from app.schemas.models import EntryIn,EntryOut,ExitIn,ExitOut
 from app.api.deps import current_user,require_roles
 from app.services.activity import create_notification,record_activity
 from app.core.config import settings
+from app.core.datetime_utils import serialize_utc
 router=APIRouter()
 
 def _raise_entry_conflict(db:Session,plate:str,exc:IntegrityError)->None:
