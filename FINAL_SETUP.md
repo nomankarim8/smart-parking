@@ -14,7 +14,7 @@
 10. Sign in with the administrator account created from `INITIAL_ADMIN_PASSWORD` in `backend/.env`.
 
 ## B. Upgrade an older downloaded ZIP
-
+ 
 Run only:
 
 `database/migration_full_upgrade.sql`
