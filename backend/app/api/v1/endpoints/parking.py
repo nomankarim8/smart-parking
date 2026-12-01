@@ -153,7 +153,7 @@ def exit_vehicle(payload:ExitIn,db:Session=Depends(get_db),user=Depends(require_
             "payment_status": completed_payment.payment_status.value,
             "payment_method": completed_payment.payment_method.value,
         }
-    if db.query(Payment).filter_by(record_id=record.record_id).first():
+    if db.query(Payment).filter_by(record_id=record.record_id).with_for_update().first():
         raise HTTPException(409,"An exit payment is already pending for this parking session.")
     exit_time=utc_now_naive(); details=calculate(db,vehicle.category_id,record.entry_time,exit_time); discount=max(0,float(payload.discount)); net=max(0,details["amount"]-discount)
     if discount > details["amount"]:
