@@ -38,7 +38,9 @@ See [FINAL_END_TO_END_TEST_REPORT.md](FINAL_END_TO_END_TEST_REPORT.md),
 
 Physical cameras, trained model weights, OCR language data, merchant providers,
 SMS delivery, Docker runtime, and production HTTPS remain external verification
-items and are not claimed as passing.
+items and are not claimed as passing. Continuous automatic camera-driven entry
+and exit workers are not implemented; current camera scanning is operator
+initiated.
 
 ---
 
@@ -503,9 +505,10 @@ The camera API is documented as returning a `stream_configured` flag and short-l
 The supplied ALPR workflow combines:
 
 - Optional YOLO plate localization.
-- EasyOCR for English recognition.
-- Tesseract for Bengali/English recognition when both language data and executable are configured.
+- EasyOCR configured for Bengali (`bn`) and English (`en`).
+- Optional Tesseract for Bengali/English when its executable and language data are configured.
 - Bengali digit and plate-character normalization into a canonical English searchable form.
+- Preservation of original OCR text alongside the canonical plate value.
 - Confidence-based manual verification for uncertain OCR results.
 
 ### Example normalization
@@ -520,12 +523,15 @@ These are normalization examples, not a complete official Bangladeshi plate-form
 
 ### OCR setup
 
-For Bengali OCR on Windows, install Tesseract OCR with both language packs:
+For optional Tesseract OCR on Windows, install Tesseract with both language packs:
 
 - `eng`
 - `ben`
 
-Configure the executable path and OCR settings using the backend's supported configuration. EasyOCR is used for supported languages such as English; do not assume a Bengali model is installed in EasyOCR.
+Configure the executable path and OCR settings in `backend\.env`. EasyOCR
+loads its `en`/`bn` recognition resources lazily; its installed package does
+not prove that model assets are present or that plate recognition is accurate.
+Check the authenticated `/api/v1/alpr/status` diagnostic.
 
 ### Optional trained plate detector
 
@@ -537,7 +543,11 @@ ai-models/plate_yolo.pt
 
 The model must match the inference implementation and should be evaluated on a representative held-out dataset. A missing, generic, or untrained model is not a valid substitute for a trained plate detector.
 
-See [`docs/ALPR_MODEL_SETUP.md`](docs/ALPR_MODEL_SETUP.md) and [`docs/BANGLA_ENGLISH_ALPR_SETUP.md`](docs/BANGLA_ENGLISH_ALPR_SETUP.md) when those documents are present in the checkout.
+See [`docs/ALPR_MODEL_SETUP.md`](docs/ALPR_MODEL_SETUP.md),
+[`docs/BANGLA_ENGLISH_ALPR_SETUP.md`](docs/BANGLA_ENGLISH_ALPR_SETUP.md),
+[`docs/ALPR_BANGLA_ENGLISH_GUIDE.md`](docs/ALPR_BANGLA_ENGLISH_GUIDE.md),
+[`docs/AI_TRAINING_GUIDE.md`](docs/AI_TRAINING_GUIDE.md), and
+[`docs/FINAL_AI_ACCEPTANCE_REPORT.md`](docs/FINAL_AI_ACCEPTANCE_REPORT.md).
 
 ---
 
@@ -832,6 +842,12 @@ Detailed reports are in `docs/BUG_FIX_REPORT.md`, `docs/PAGINATION_GUIDE.md`, `d
 | [`docs/INSTALLATION.md`](docs/INSTALLATION.md) | Installation instructions |
 | [`docs/USER_MANUAL.md`](docs/USER_MANUAL.md) | User-facing application guide |
 | [`docs/ALPR_MODEL_SETUP.md`](docs/ALPR_MODEL_SETUP.md) | ALPR model configuration |
+| [`docs/AI_MODEL_SETUP.md`](docs/AI_MODEL_SETUP.md) | AI model paths, readiness and verification limits |
+| [`docs/ALPR_BANGLA_ENGLISH_GUIDE.md`](docs/ALPR_BANGLA_ENGLISH_GUIDE.md) | Bengali/English OCR and plate normalization |
+| [`docs/CAMERA_SETUP_GUIDE.md`](docs/CAMERA_SETUP_GUIDE.md) | Camera source setup and health checks |
+| [`docs/AUTOMATIC_ENTRY_EXIT_GUIDE.md`](docs/AUTOMATIC_ENTRY_EXIT_GUIDE.md) | Current automation boundary and required validation |
+| [`docs/AI_TRAINING_GUIDE.md`](docs/AI_TRAINING_GUIDE.md) | Dataset structure, training and evaluation workflow |
+| [`docs/FINAL_AI_ACCEPTANCE_REPORT.md`](docs/FINAL_AI_ACCEPTANCE_REPORT.md) | Evidence-based AI readiness status |
 | [`docs/ADMIN_ACCOUNT_SETUP.md`](docs/ADMIN_ACCOUNT_SETUP.md) | Secure local administrator bootstrap and reset |
 | [`docs/ADMIN_PASSWORD_ROTATION.md`](docs/ADMIN_PASSWORD_ROTATION.md) | First-login rotation and token invalidation |
 | [`docs/BANGLA_ENGLISH_ALPR_SETUP.md`](docs/BANGLA_ENGLISH_ALPR_SETUP.md) | Bengali/English OCR setup |
