@@ -18,6 +18,7 @@ from app.models.all_models import (
     Role,
     SlotStatus,
     User,
+    Vehicle,
     VehicleCategory,
 )
 from app.api.v1.endpoints.parking import entry
@@ -117,10 +118,35 @@ def test_mysql_concurrent_distinct_vehicles_do_not_overallocate_same_slot(mysql_
         assert db.query(ParkingSlot).filter_by(status=SlotStatus.OCCUPIED).count() == 1
 
 
+def test_mysql_failed_entry_rolls_back_vehicle_insert(mysql_database):
+    factory, _user_id, category_id = mysql_database
+    with factory() as db:
+        for slot in db.query(ParkingSlot).all():
+            slot.status = SlotStatus.MAINTENANCE
+        db.commit()
+
+    with factory() as db:
+        with pytest.raises(HTTPException) as exc_info:
+            entry(
+                EntryIn(license_plate="ROLLBACK VEHICLE 01", category_id=category_id),
+                db,
+                SimpleNamespace(user_id=1),
+            )
+        assert exc_info.value.status_code == 409
+
+    with factory() as db:
+        assert db.query(Vehicle).filter_by(
+            normalized_plate="ROLLBACK VEHICLE 01"
+        ).count() == 0
+        assert db.query(ParkingRecord).filter_by(
+            status=ParkingStatus.PARKED
+        ).count() == 0
+
+
 def test_mysql_duplicate_exit_request_creates_one_payment(mysql_database):
     factory, user_id, category_id = mysql_database
     with factory() as db:
-        from app.models.all_models import PricingRule, Vehicle
+        from app.models.all_models import PricingRule
 
         vehicle = Vehicle(
             plate_number="DHAKA METRO GA 12-3456",
