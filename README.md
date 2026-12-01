@@ -27,10 +27,11 @@ A university-level full-stack CSE project bringing together parking operations, 
 
 ## Final acceptance status
 
-The latest local acceptance run verified 78 backend tests (including real
-MariaDB concurrency tests), frontend lint/build, live login/password rotation,
-protected navigation, HttpOnly cookie authentication, CSRF rejection, entry,
-positive billing, exit, cash confirmation, reports, and audit flows.
+The current regression run verified 84 backend tests (including concurrency
+and rollback checks against an isolated MariaDB database), frontend lint,
+TypeScript checking, and production build. Previous acceptance reports record
+application-flow checks; live login, payment-provider, hardware, and production
+deployment checks were not repeated in this regression run.
 
 See [FINAL_END_TO_END_TEST_REPORT.md](FINAL_END_TO_END_TEST_REPORT.md),
 [SKIPPED_TEST_ANALYSIS.md](SKIPPED_TEST_ANALYSIS.md), and
