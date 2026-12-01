@@ -113,6 +113,14 @@ class PasswordHistory(Base):
     user_id:Mapped[int]=mapped_column(ForeignKey("users.user_id",ondelete="CASCADE"),index=True)
     password_hash:Mapped[str]=mapped_column(String(255))
     created_at:Mapped[datetime]=mapped_column(DateTime,default=datetime.utcnow)
+class LoginAttempt(Base):
+    __tablename__="login_attempts"
+    attempt_id:Mapped[int]=mapped_column(primary_key=True)
+    scope_type:Mapped[str]=mapped_column(String(20),index=True)
+    scope_key:Mapped[str]=mapped_column(String(160),index=True)
+    failed_count:Mapped[int]=mapped_column(Integer,default=0,nullable=False)
+    locked_until:Mapped[datetime|None]=mapped_column(DateTime,index=True)
+    updated_at:Mapped[datetime]=mapped_column(DateTime,default=datetime.utcnow,onupdate=datetime.utcnow)
 class SensorEvent(Base):
     __tablename__="sensor_events"
     event_id:Mapped[int]=mapped_column(primary_key=True)

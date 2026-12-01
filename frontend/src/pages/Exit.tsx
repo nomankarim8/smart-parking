@@ -26,6 +26,7 @@ export default function Exit() {
   const [camera, setCamera] = useState<Cam | null>(null);
   const [busy, setBusy] = useState(false);
   const [paymentConfig,setPaymentConfig]=useState<PaymentConfig|null>(null);
+  const [scanStatus,setScanStatus]=useState('');
 
   useEffect(() => {
     api.get('/cameras/').then((response) => setCamera(response.data.find((item: Cam) => item.camera_role === 'EXIT') || null)).catch(() => setCamera(null));
@@ -89,6 +90,23 @@ export default function Exit() {
     }catch(error:unknown){setMsg(errorMessage(error));setBusy(false)}
   };
 
+  const scanPlate=async(file:File|null)=>{
+    if(!file)return;
+    setScanStatus('Scanning plate…');
+    setBusy(true);
+    try{
+      const form=new FormData();
+      form.append('file',file);
+      const response=await api.post('/alpr/detect?persist=true',form,{headers:{'Content-Type':'multipart/form-data'}});
+      setPlate(response.data.normalized_plate||response.data.license_plate||'');
+      setScanStatus(response.data.verification_required?'ALPR result requires manual verification':`ALPR confidence: ${Math.round(response.data.confidence*100)}%`);
+    }catch(error:unknown){
+      setScanStatus(errorMessage(error));
+    }finally{
+      setBusy(false);
+    }
+  };
+
   return <div className="p-4 sm:p-6 lg:p-8">
     <div className="mb-7"><div className="text-xs font-bold uppercase tracking-[.2em] text-rose-300">Checkout Workflow</div><h1 className="text-3xl font-black text-white">Vehicle Exit & Payment</h1><p className="mt-1 text-sm text-slate-500">Confirm payment before closing the session and releasing its parking slot.</p></div>
     <div className="mb-5 flex flex-wrap items-center gap-3 rounded-2xl border border-amber-400/10 bg-amber-400/5 px-4 py-3"><CameraIcon size={18} className="text-amber-300"/><div><div className="text-xs font-bold uppercase tracking-wider text-slate-500">Exit Camera</div><div className="font-bold text-white">{camera?.camera_name||'EXIT camera not configured'}</div></div>{camera&&<div className="ml-auto inline-flex items-center gap-1 text-xs text-slate-500"><MapPin size={13}/>{camera.location}</div>}</div>
@@ -97,6 +115,11 @@ export default function Exit() {
         <h3 className="font-bold text-white">Checkout</h3>
         <label className="mt-5 mb-2 block text-xs font-bold uppercase tracking-widest text-slate-500">License plate</label>
         <input required minLength={3} value={plate} onChange={event=>setPlate(event.target.value.toUpperCase())} placeholder="DHAKA METRO GA 12-3456" className="w-full rounded-xl border border-slate-800 bg-slate-950 px-4 py-3.5 font-semibold text-white outline-none focus:border-rose-500"/>
+        <label className="mt-3 flex cursor-pointer items-center justify-center rounded-xl border border-dashed border-slate-700 px-4 py-3 text-xs font-bold text-slate-400 hover:border-indigo-400">
+          <input type="file" accept="image/jpeg,image/png,image/webp,image/bmp" className="hidden" onChange={event=>void scanPlate(event.target.files?.[0]||null)} disabled={busy}/>
+          Scan exit plate image
+        </label>
+        {scanStatus&&<div className="mt-2 text-xs text-slate-400" role="status">{scanStatus}</div>}
         <label className="mt-5 mb-2 block text-xs font-bold uppercase tracking-widest text-slate-500">Payment method</label>
         <select value={method} onChange={event=>setMethod(event.target.value)} className="w-full rounded-xl border border-slate-800 bg-slate-950 px-4 py-3.5 text-white"><option>CASH</option><option>CARD</option><option>MOBILE_BANKING</option><option>ONLINE</option></select>
         <button disabled={busy} className="mt-6 w-full rounded-xl bg-rose-500 py-3.5 font-bold text-white hover:bg-rose-400 disabled:opacity-50">{busy?'PROCESSING…':'CALCULATE & COMPLETE EXIT'}</button>

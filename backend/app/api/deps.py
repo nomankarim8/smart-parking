@@ -7,8 +7,18 @@ from app.core.security import decode_access_token
 from app.models.all_models import User
 from app.core.config import settings
 
-oauth2=OAuth2PasswordBearer(tokenUrl=f"{settings.API_V1_STR}/auth/login")
-def current_user(request:Request,db:Session=Depends(get_db),token:str=Depends(oauth2))->User:
+oauth2=OAuth2PasswordBearer(tokenUrl=f"{settings.API_V1_STR}/auth/login", auto_error=False)
+def current_user(request:Request,db:Session=Depends(get_db),token:str|None=Depends(oauth2))->User:
+    cookie_authenticated = token is None
+    if token is None:
+        token = request.cookies.get(settings.AUTH_COOKIE_NAME)
+    if token is None:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED,detail="Not authenticated")
+    if cookie_authenticated and request.method.upper() not in {"GET","HEAD","OPTIONS"}:
+        csrf_cookie = request.cookies.get(settings.CSRF_COOKIE_NAME)
+        csrf_header = request.headers.get("X-CSRF-Token")
+        if not csrf_cookie or not csrf_header or csrf_cookie != csrf_header:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN,detail="CSRF validation failed")
     try:
         claims=decode_access_token(token)
         username=claims.get("sub")

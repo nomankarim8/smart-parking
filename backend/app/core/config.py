@@ -17,6 +17,10 @@ class Settings(BaseSettings):
     LOGIN_MAX_ATTEMPTS: int = 5
     LOGIN_LOCKOUT_MINUTES: int = 15
     CORS_ORIGINS: list[str] = ["http://localhost:5173"]
+    AUTH_COOKIE_NAME: str = "smart_parking_session"
+    CSRF_COOKIE_NAME: str = "smart_parking_csrf"
+    AUTH_COOKIE_SECURE: bool = False
+    AUTH_COOKIE_SAMESITE: str = "lax"
     OCR_ENABLED: bool = True
     PLATE_MODEL_PATH: str = "../ai-models/plate_yolo.pt"
     VEHICLE_MODEL_PATH: str = "../ai-models/vehicle_yolo.pt"

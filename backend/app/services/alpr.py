@@ -17,12 +17,14 @@ class ALPRService:
     def __init__(self):
         self.reader = None
         self.detector = None
+        self.vehicle_detector = None
         self._ocr_attempted = False
         self._tesseract_available = False
         self._tesseract_error: str | None = None
         self._tesseract_languages: list[str] = []
         self._easyocr_error: str | None = None
         self._detector_error: str | None = None
+        self._vehicle_detector_error: str | None = None
         self._inference_error: str | None = None
         self.detector_name = "Manual verification"
 
@@ -35,6 +37,14 @@ class ALPRService:
             except Exception as exc:
                 self.detector = None
                 self._detector_error = type(exc).__name__
+        vehicle_model_path = Path(settings.VEHICLE_MODEL_PATH)
+        if vehicle_model_path.is_file():
+            try:
+                from ultralytics import YOLO
+                self.vehicle_detector = YOLO(str(vehicle_model_path))
+            except Exception as exc:
+                self.vehicle_detector = None
+                self._vehicle_detector_error = type(exc).__name__
 
         try:
             import pytesseract
@@ -85,10 +95,12 @@ class ALPRService:
                 "inference_error_type": self._inference_error,
             },
             "vehicle_detector": {
-                "status": "MODEL_MISSING" if not vehicle_model_path.is_file() else "CONFIGURED_NOT_LOADED",
+                "status": "READY" if self.vehicle_detector is not None else "LOAD_ERROR" if self._vehicle_detector_error else "MODEL_MISSING",
                 "configured": vehicle_model_path.is_file(),
                 "path": str(vehicle_model_path),
-                "loaded": False,
+                "loaded": self.vehicle_detector is not None,
+                "error_type": self._vehicle_detector_error,
+                "inference_error_type": self._inference_error,
             },
             "ocr": {
                 "easyocr": {"status": easyocr_status, "languages": ["en"]},
@@ -109,7 +121,7 @@ class ALPRService:
                 "opencv_version": cv2.__version__,
             },
             "automatic_plate_localization": self.detector is not None,
-            "vehicle_detection": False,
+            "vehicle_detection": self.vehicle_detector is not None,
             "real_footage_verified": False,
         }
 
@@ -160,6 +172,30 @@ class ALPRService:
         yield "adaptive", cv2.adaptiveThreshold(enhanced, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C, cv2.THRESH_BINARY, 11, 2)
         _, otsu = cv2.threshold(enhanced, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
         yield "otsu", otsu
+
+    def detect_vehicles(self, data: bytes) -> list[dict]:
+        if self.vehicle_detector is None:
+            return []
+        image = self._decode(data)
+        try:
+            result = self.vehicle_detector.predict(
+                source=image,
+                conf=settings.ALPR_CONFIDENCE_THRESHOLD,
+                imgsz=settings.ALPR_IMAGE_SIZE,
+                device=settings.AI_DEVICE,
+                verbose=False,
+            )[0]
+            detections = []
+            for box, confidence in zip(result.boxes.xyxy.cpu().numpy(), result.boxes.conf.cpu().numpy()):
+                x1, y1, x2, y2 = box.astype(int).tolist()
+                detections.append({
+                    "box": [x1, y1, x2, y2],
+                    "confidence": round(float(confidence), 4),
+                })
+            return detections
+        except Exception as exc:
+            self._inference_error = type(exc).__name__
+            return []
 
     def _easy_candidates(self, image: np.ndarray):
         self._ensure_easyocr()

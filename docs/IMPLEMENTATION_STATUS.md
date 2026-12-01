@@ -2,6 +2,19 @@
 
 ## Completed in this pass
 
+- Added database-persisted account/IP login attempt state and normalized
+  username lookup.
+- Added HttpOnly session cookies and double-submit CSRF validation for browser
+  mutations while preserving bearer-token API compatibility.
+- Restricted notification mark-read operations and added acknowledgement
+  activity auditing.
+- Added shared per-camera capture sessions with latest-frame buffering,
+  reconnection tracking, and stale-feed health reporting.
+- Added actual vehicle YOLO weight loading and `/alpr/vehicles` detection
+  diagnostics; missing or unloaded weights remain explicitly reported.
+- Added ALPR image scanning and completed-exit idempotent recovery in the Exit
+  workflow.
+
 - Fixed exit/payment ordering: a positive-fee exit now remains an active parking
   session and keeps its slot occupied until cash, demo, or provider payment is
   confirmed. Duplicate exit/payment attempts are rejected. No-charge exits can

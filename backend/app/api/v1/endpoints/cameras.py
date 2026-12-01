@@ -265,7 +265,7 @@ def stream_camera(
         db.commit()
 
     return StreamingResponse(
-        CameraStream(source).frames(),
+        CameraStream(camera_id, source).frames(),
         media_type="multipart/x-mixed-replace; boundary=frame",
         headers={
             "Cache-Control": "no-cache, no-store, must-revalidate",

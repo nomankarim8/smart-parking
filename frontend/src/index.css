@@ -205,9 +205,6 @@ a[class~="bg-indigo-500"] {
 button[class~="bg-indigo-500"]:hover,
 a[class~="bg-indigo-500"]:hover { background-color: var(--primary-hover); }
 
-:root[data-theme="light"] [class~="text-white"]:not(button):not([class~="text-transparent"]) {
-  color: var(--foreground);
-}
 :root[data-theme="light"] [class~="text-slate-50"],
 :root[data-theme="light"] [class~="text-slate-100"],
 :root[data-theme="light"] [class~="text-slate-200"] { color: var(--foreground); }

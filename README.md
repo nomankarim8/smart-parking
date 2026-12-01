@@ -25,6 +25,21 @@ A university-level full-stack CSE project bringing together parking operations, 
 
 </div>
 
+## Final acceptance status
+
+The latest local acceptance run verified 78 backend tests (including real
+MariaDB concurrency tests), frontend lint/build, live login/password rotation,
+protected navigation, HttpOnly cookie authentication, CSRF rejection, entry,
+positive billing, exit, cash confirmation, reports, and audit flows.
+
+See [FINAL_END_TO_END_TEST_REPORT.md](FINAL_END_TO_END_TEST_REPORT.md),
+[SKIPPED_TEST_ANALYSIS.md](SKIPPED_TEST_ANALYSIS.md), and
+[FINAL_RELEASE_READINESS.md](FINAL_RELEASE_READINESS.md).
+
+Physical cameras, trained model weights, OCR language data, merchant providers,
+SMS delivery, Docker runtime, and production HTTPS remain external verification
+items and are not claimed as passing.
+
 ---
 
 ## ✦ The project in one view

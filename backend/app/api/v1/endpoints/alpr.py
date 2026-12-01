@@ -78,3 +78,18 @@ def get_alpr_media(media_name: str, _=Depends(current_user)):
 @router.get("/status")
 def alpr_status(_=Depends(current_user)):
     return alpr_service.status()
+
+@router.post("/vehicles")
+async def detect_vehicles(file: UploadFile = File(...), _=Depends(current_user)):
+    if file.content_type not in {"image/jpeg","image/png","image/webp","image/bmp"}:
+        await file.close()
+        raise HTTPException(400,"Please upload an image file")
+    data = await file.read(10*1024*1024+1)
+    await file.close()
+    if len(data) > 10*1024*1024:
+        raise HTTPException(413,"Image is too large")
+    try:
+        detections = alpr_service.detect_vehicles(data)
+    except Exception as exc:
+        raise HTTPException(422,"Vehicle detection could not process the image") from exc
+    return {"detections": detections, "model_ready": alpr_service.vehicle_detector is not None}

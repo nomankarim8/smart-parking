@@ -6,7 +6,7 @@ interface Ctx {
   user: User | null;
   login: (username: string, password: string) => Promise<void>;
   changePassword: (currentPassword: string, newPassword: string) => Promise<void>;
-  logout: () => void;
+  logout: () => Promise<void>;
   loading: boolean;
 }
 
@@ -15,7 +15,7 @@ const AuthContext = createContext<Ctx>({
   user: null,
   login: async () => undefined,
   changePassword: async () => undefined,
-  logout: () => undefined,
+  logout: async () => undefined,
   loading: true,
 });
 
@@ -24,11 +24,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    const token = localStorage.getItem('smart_parking_token');
-    if (!token) {
-      setLoading(false);
-      return;
-    }
     api.get('/auth/me')
       .then(response => setUser(response.data))
       .catch(() => {
@@ -50,7 +45,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const login = async (username: string, password: string) => {
     const response = await api.post('/auth/login', { username, password });
-    localStorage.setItem('smart_parking_token', response.data.access_token);
     localStorage.setItem(USER_THEME_ID_KEY, String(response.data.user.id));
     setUser(response.data.user);
   };
@@ -60,14 +54,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       current_password: currentPassword,
       new_password: newPassword,
     });
-    localStorage.setItem('smart_parking_token', response.data.access_token);
     setUser(response.data.user);
   };
 
-  const logout = () => {
-    localStorage.removeItem('smart_parking_token');
-    localStorage.removeItem(USER_THEME_ID_KEY);
-    setUser(null);
+  const logout = async () => {
+    try {
+      await api.post('/auth/logout');
+    } finally {
+      localStorage.removeItem(USER_THEME_ID_KEY);
+      setUser(null);
+    }
   };
 
   return (

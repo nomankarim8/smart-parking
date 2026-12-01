@@ -127,7 +127,32 @@ def exit_vehicle(payload:ExitIn,db:Session=Depends(get_db),user=Depends(require_
     plate=normalize(payload.license_plate); vehicle=db.query(Vehicle).filter_by(normalized_plate=plate).first()
     if not vehicle: raise HTTPException(404,"Vehicle not found")
     record=db.query(ParkingRecord).filter_by(vehicle_id=vehicle.vehicle_id,status=ParkingStatus.PARKED).with_for_update().first()
-    if not record: raise HTTPException(404,"Active parking record not found")
+    if not record:
+        completed = (
+            db.query(ParkingRecord)
+            .filter_by(vehicle_id=vehicle.vehicle_id, status=ParkingStatus.COMPLETED)
+            .order_by(ParkingRecord.updated_at.desc(), ParkingRecord.record_id.desc())
+            .first()
+        )
+        if not completed:
+            raise HTTPException(404,"Active parking record not found")
+        completed_payment = db.query(Payment).filter_by(record_id=completed.record_id).first()
+        if not completed_payment:
+            raise HTTPException(409,"The completed parking session has no payment record")
+        slot = db.query(ParkingSlot).filter_by(slot_id=completed.slot_id).first()
+        return {
+            "record_id": completed.record_id,
+            "license_plate": vehicle.plate_number,
+            "slot": slot.slot_number if slot else "",
+            "entry_time": completed.entry_time,
+            "exit_time": completed.exit_time or completed.updated_at,
+            "duration_minutes": completed_payment.total_duration_minutes,
+            "gross_amount": float(completed_payment.gross_amount),
+            "discount_amount": float(completed_payment.discount_amount),
+            "net_amount": float(completed_payment.net_amount),
+            "payment_status": completed_payment.payment_status.value,
+            "payment_method": completed_payment.payment_method.value,
+        }
     if db.query(Payment).filter_by(record_id=record.record_id).first():
         raise HTTPException(409,"An exit payment is already pending for this parking session.")
     exit_time=utc_now_naive(); details=calculate(db,vehicle.category_id,record.entry_time,exit_time); discount=max(0,float(payload.discount)); net=max(0,details["amount"]-discount)

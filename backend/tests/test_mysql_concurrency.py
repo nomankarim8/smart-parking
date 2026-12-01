@@ -9,6 +9,9 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.database import Base, engine as configured_engine
 from app.models.all_models import (
+    Payment,
+    PaymentMethod,
+    PaymentStatus,
     ParkingRecord,
     ParkingSlot,
     ParkingStatus,
@@ -18,7 +21,8 @@ from app.models.all_models import (
     VehicleCategory,
 )
 from app.api.v1.endpoints.parking import entry
-from app.schemas.models import EntryIn
+from app.api.v1.endpoints.parking import exit_vehicle
+from app.schemas.models import EntryIn, ExitIn
 
 
 TEST_DATABASE_NAME = os.getenv("MYSQL_TEST_DB_NAME", "")
@@ -111,3 +115,59 @@ def test_mysql_concurrent_distinct_vehicles_do_not_overallocate_same_slot(mysql_
     with factory() as db:
         assert db.query(ParkingRecord).filter_by(status=ParkingStatus.PARKED).count() == 1
         assert db.query(ParkingSlot).filter_by(status=SlotStatus.OCCUPIED).count() == 1
+
+
+def test_mysql_duplicate_exit_request_creates_one_payment(mysql_database):
+    factory, user_id, category_id = mysql_database
+    with factory() as db:
+        from app.models.all_models import PricingRule, Vehicle
+
+        vehicle = Vehicle(
+            plate_number="DHAKA METRO GA 12-3456",
+            normalized_plate="DHAKA METRO GA 12-3456",
+            category_id=category_id,
+        )
+        db.add(vehicle)
+        db.flush()
+        slot = db.query(ParkingSlot).filter_by(status=SlotStatus.AVAILABLE).first()
+        slot.status = SlotStatus.OCCUPIED
+        slot.current_vehicle_id = vehicle.vehicle_id
+        record = ParkingRecord(
+            vehicle_id=vehicle.vehicle_id,
+            slot_id=slot.slot_id,
+            status=ParkingStatus.PARKED,
+        )
+        db.add(record)
+        db.add(PricingRule(
+            category_id=category_id,
+            hourly_rate=50,
+            min_charge=50,
+            grace_period_minutes=15,
+            daily_max_charge=500,
+            overnight_charge=100,
+            overnight_policy="per_night",
+            is_active=True,
+        ))
+        db.commit()
+        record_id = record.record_id
+
+    def attempt_exit(_):
+        with factory() as db:
+            user = SimpleNamespace(user_id=user_id)
+            try:
+                exit_vehicle(
+                    ExitIn(license_plate="DHAKA METRO GA 12-3456", payment_method="CASH"),
+                    db,
+                    user,
+                )
+                return "created"
+            except HTTPException as exc:
+                return exc.status_code
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(attempt_exit, range(2)))
+
+    assert sum(result == "created" for result in results) == 1, results
+    assert sum(result in (404, 409) for result in results) == 1, results
+    with factory() as db:
+        assert db.query(Payment).filter_by(record_id=record_id).count() == 1
