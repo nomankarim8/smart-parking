@@ -4,7 +4,6 @@ import { formatDhakaDateTime } from '../utils/datetime';
 import type { Stats, Slot } from '../types';
 import SlotGrid from '../components/SlotGrid';
 import StatCard from '../components/StatCard';
-import CameraSidebar from '../components/CameraSidebar';
 import { 
   Activity,
   CarFront,
@@ -82,8 +81,8 @@ export default function Dashboard() {
   }));
 
   return (
-    <div className="flex min-h-screen flex-col bg-slate-950 2xl:flex-row">
-      <div className="min-w-0 flex-1 p-4 sm:p-6 lg:p-8">
+    <div className="min-h-screen bg-slate-950">
+      <div className="p-4 sm:p-6 lg:p-8">
         <header className="mb-7 flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
           <div>
             <div className="text-xs font-bold uppercase tracking-[.2em] text-indigo-300">
@@ -202,9 +201,7 @@ export default function Dashboard() {
           {lastUpdated ? ` · Updated ${lastUpdated.toLocaleTimeString()}` : ''}
           {(statsError||slotsError)&&' · Showing previously loaded data where available (stale)'}
         </p>
-
       </div>
-      <CameraSidebar />
     </div>
   );
 }

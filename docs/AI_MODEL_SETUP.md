@@ -2,21 +2,22 @@
 
 ## Model files
 
-Keep privately obtained and licensed model files outside source control:
+The backend expects separately trained task-specific weights:
 
 - Plate detector: `ai-models\plate_yolo.pt`
-- Optional vehicle detector: `ai-models\vehicle_yolo.pt`
+- Vehicle detector: `ai-models\vehicle_yolo.pt`
+
+The plate model must detect plate regions; a generic vehicle detector is not
+interchangeable. The vehicle model must use appropriate vehicle classes.
+Obtain or train weights only when their provenance, license, labels, and
+deployment permissions are known. Do not download untrusted weights
+automatically or commit private weights to source control.
 
 The backend defaults to these paths when started from `backend\`. Override
 `PLATE_MODEL_PATH` or `VEHICLE_MODEL_PATH` in `backend\.env` for another
-location. Supported model loading depends on the installed Ultralytics release;
-the currently integrated detector expects a compatible YOLO model checkpoint.
-Do not download untrusted weights automatically.
-
-Configure inference with `AI_DEVICE=cpu` (the safe default),
-`ALPR_IMAGE_SIZE=640`, and `ALPR_CONFIDENCE_THRESHOLD=0.80`. GPU use is
-optional and requires compatible local CUDA drivers and a matching PyTorch
-installation. The rest of the application does not require a GPU.
+location. Configure inference with `AI_DEVICE=cpu` (the safe default),
+`ALPR_IMAGE_SIZE=640`, and `ALPR_CONFIDENCE_THRESHOLD=0.80`. A non-CPU
+device is used only when CUDA is available; CPU fallback remains available.
 
 ## Diagnostics
 
@@ -26,59 +27,47 @@ From `backend\`, run:
 ..\venv\Scripts\python.exe check_ai.py
 ```
 
-The diagnostic reports configured paths, model loading state, package version,
-OpenCV version, the selected inference device, and OCR engine/language
-availability. The authenticated API equivalent is
-`GET /api/v1/alpr/status`. `MODEL_READY` means a model loaded; it does not mean
-that accuracy was validated on real footage. The response explicitly keeps
-`real_footage_verified` false until a human performs that validation.
-
-## Sample inference
-
-Use the application’s authenticated ALPR image-upload page or
-`POST /api/v1/alpr/detect` with a representative, authorized test image. Check
-the returned `verification_required`, detector state, confidence, and
-bounding-box values. Confirm the plate manually before creating a parking
-record. Missing weights must leave the detector unavailable and must never
-generate a synthetic detection.
+The diagnostic reports configured paths, model loading state, package
+versions, OpenCV, configured/effective inference device, and OCR engine and
+language availability. The authenticated API equivalent is
+`GET /api/v1/alpr/status`. `READY` means a model or engine loaded; it does not
+mean accuracy was validated on real footage. The response keeps
+`real_footage_verified` false.
 
 ## Bengali and English OCR
 
-Tesseract must be installed locally with both `eng` and `ben` language data.
-Set `TESSERACT_CMD` to the executable path and run the diagnostic to see
-`languages_available`, `english_ready`, and `bengali_ready`. EasyOCR is only
-configured for English (`en`) here; Bengali is not assumed to be supported by
-EasyOCR. Install optional Python dependencies through `requirements.txt`;
-network downloads of OCR models may require a separate controlled setup.
+EasyOCR is configured for English (`en`) and Bengali (`bn`). It initializes
+lazily when ALPR is first used, and its recognition resources may need a
+controlled network download. The status endpoint distinguishes configured
+languages from an initialized reader and reports load errors.
+`OCR_LANGUAGES` accepts a JSON list, for example `["en","bn"]`.
 
-Real footage, camera position, lighting, supported formats, trained weights,
-and measured accuracy remain external validation requirements.
+Tesseract is an optional secondary engine. Install it locally with both `eng`
+and `ben` language data, set `TESSERACT_CMD`, then verify
+`languages_available`, `english_ready`, and `bengali_ready`. OCR output is
+preserved separately from the normalized searchable plate. The configured
+`OCR_CONFIDENCE_THRESHOLD` controls manual review; it is not an accuracy
+measurement.
 
-## Current verified status
+## Entry and exit boundary
 
-The project diagnostic was executed on this environment and reported:
+The Entry page supports user-initiated image recognition and may submit a
+valid high-confidence result through the existing guarded entry API. CCTV
+Monitor recognition is started by an operator and does not create entries.
+There is no continuous camera tracking/entry worker or automatic camera exit
+worker. Do not advertise camera-driven automation until detector weights,
+deduplication, transaction safety, payment policy, and hardware integration
+have been implemented and verified.
 
-- Plate YOLO: `MISSING` / `MODEL_MISSING`
-- Vehicle YOLO: `MODEL_MISSING`
-- Tesseract: `MISSING`
-- Bengali language data: unavailable
-- OpenCV: available
-- CPU inference configuration: available
-- Real footage verification: false
+Every entry continues to use backend authorization, blacklist, active-session,
+category, and slot checks. Exit remains operator initiated, and OCR never
+confirms payment.
 
-These values describe the environment only. Suitable licensed weights and real
-authorized footage must be supplied before automatic recognition is claimed.
+## Current verified environment
 
-## High-confidence automatic entry
-
-The Vehicle Entry page accepts an uploaded vehicle image and runs ALPR.
-If the OCR result has a valid normalized plate, confidence at or above
-`ALPR_CONFIDENCE_THRESHOLD` (default `0.80`), and a category that exists in
-the database, the frontend automatically submits the parking-entry API.
-Low-confidence, invalid, or category-ambiguous results remain on the page for
-operator review.
-
-Automatic entry still executes the backend blacklist check, active-session
-check, category validation, slot availability check, and role authorization.
-Without a plate-localization model or OCR language support, this remains an
-honest manual/test workflow rather than a guaranteed real-world detector.
+The local AI diagnostic reported plate and vehicle detector weights missing,
+EasyOCR installed but not initialized, Tesseract unavailable, and no real
+footage verification. The configured inference device is CPU. These results
+describe this machine only; consult
+[`FINAL_AI_ACCEPTANCE_REPORT.md`](./FINAL_AI_ACCEPTANCE_REPORT.md) for the
+latest recorded test scope.

@@ -12,13 +12,23 @@ Default cameras:
 
 Admins can add, edit and remove cameras from Camera Management.
 
-## Entry flow
+## Assisted entry flow
 
-`ENTRY-01` → ALPR → Bangla/English OCR → plate normalization → blacklist check → vehicle lookup → automatic category suggestion → slot assignment → parking record.
+The Entry page accepts an operator-selected image and runs ALPR. A valid,
+sufficiently confident result may be submitted by the page; the backend still
+applies role, blacklist, vehicle, active-session, category, and slot checks.
+CCTV Monitor frame scans are explicitly started by an operator and only
+provide a plate suggestion. No always-on camera entry worker or vehicle
+tracker is implemented.
 
-## Exit flow
+## Operator exit flow
 
-`EXIT-01` → ALPR/manual plate entry → active parking lookup → fee calculation → payment → checkout → slot release.
+The Exit page can scan an uploaded plate image or accept a manually entered
+plate. An operator initiates checkout; the backend finds the active parking
+record, calculates the fee, and creates a payment-pending state. The slot is
+not released until the existing payment confirmation process succeeds.
+Recognizing a plate does not confirm payment. No automatic camera exit worker
+is implemented.
 
 ## Parking zone
 

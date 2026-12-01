@@ -42,3 +42,26 @@ def test_english_l_maps_to_la():
 
 def test_digit_normalization():
     assert normalize("ঢাকা মেট্রো গ ১২-৩৪৫৬") == "DHAKA METRO GA 12-3456"
+
+
+def test_requested_bangla_plate_examples_preserve_original_text():
+    first = "ঢাকা মেট্রো-গ ১২-৩৪৫৬"
+    second = "ঢাকা মেট্রো-চ ১১-২২৩৩"
+
+    parsed_first = parse_plate(first)
+    parsed_second = parse_plate(second)
+
+    assert parsed_first["raw_text"] == first
+    assert parsed_first["normalized_plate"] == "DHAKA METRO GA 12-3456"
+    assert parsed_first["valid"] is True
+    assert parsed_second["normalized_plate"] == "DHAKA METRO CHA 11-2233"
+    assert parsed_second["valid"] is True
+
+
+def test_requested_english_plate_examples_normalize_to_canonical_format():
+    assert normalize("DHAKA METRO GA 12-3456") == "DHAKA METRO GA 12-3456"
+    assert normalize("DHAKA METRO CHA 11-2233") == "DHAKA METRO CHA 11-2233"
+
+
+def test_invalid_plate_does_not_pass_format_validation():
+    assert parse_plate("DHAKA METRO GA 1-23")["valid"] is False

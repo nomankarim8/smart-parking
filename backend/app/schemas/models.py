@@ -106,3 +106,4 @@ class ALPRResponse(BaseModel):
     suggested_category_id: int | None = None
     ocr_language: str | None = None
     ocr_engine: str | None = None
+    ocr_script: str = "UNKNOWN"

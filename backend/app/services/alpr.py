@@ -8,7 +8,7 @@ import numpy as np
 from PIL import Image
 
 from app.core.config import settings
-from app.services.plate import clean, parse_plate
+from app.services.plate import parse_plate
 
 
 class ALPRService:
@@ -18,6 +18,7 @@ class ALPRService:
         self.reader = None
         self.detector = None
         self.vehicle_detector = None
+        self._easyocr_device = "cpu"
         self._ocr_attempted = False
         self._tesseract_available = False
         self._tesseract_error: str | None = None
@@ -83,6 +84,8 @@ class ALPRService:
             ultralytics_version = None
         plate_model_path = Path(settings.PLATE_MODEL_PATH)
         vehicle_model_path = Path(settings.VEHICLE_MODEL_PATH)
+        cuda_available = self._cuda_available()
+        inference_device = self._inference_device(cuda_available)
         return {
             "plate_detector": {
                 "status": detector_status,
@@ -103,7 +106,12 @@ class ALPRService:
                 "inference_error_type": self._inference_error,
             },
             "ocr": {
-                "easyocr": {"status": easyocr_status, "languages": ["en"]},
+                "easyocr": {
+                    "status": easyocr_status,
+                    "languages": list(settings.OCR_LANGUAGES),
+                    "device": self._easyocr_device,
+                    "error_type": self._easyocr_error,
+                },
                 "tesseract": {
                     "status": "READY" if self._tesseract_available else "MISSING",
                     "enabled": settings.BENGALI_OCR_ENABLED,
@@ -116,8 +124,11 @@ class ALPRService:
             },
             "inference": {
                 "device_configured": settings.AI_DEVICE,
+                "device_effective": inference_device,
+                "cuda_available": cuda_available,
                 "image_size": settings.ALPR_IMAGE_SIZE,
                 "confidence_threshold": settings.ALPR_CONFIDENCE_THRESHOLD,
+                "ocr_confidence_threshold": settings.OCR_CONFIDENCE_THRESHOLD,
                 "opencv_version": cv2.__version__,
             },
             "automatic_plate_localization": self.detector is not None,
@@ -127,6 +138,21 @@ class ALPRService:
 
     def _decode(self, data: bytes) -> np.ndarray:
         return np.array(Image.open(BytesIO(data)).convert("RGB"))
+
+    @staticmethod
+    def _cuda_available() -> bool:
+        try:
+            import torch
+            return bool(torch.cuda.is_available())
+        except (ImportError, OSError, RuntimeError):
+            return False
+
+    def _inference_device(self, cuda_available: bool | None = None) -> str:
+        if settings.AI_DEVICE.lower() == "cpu":
+            return "cpu"
+        if cuda_available is None:
+            cuda_available = self._cuda_available()
+        return settings.AI_DEVICE if cuda_available else "cpu"
  
     def _ensure_easyocr(self):
         if self._ocr_attempted or not settings.OCR_ENABLED:
@@ -134,7 +160,14 @@ class ALPRService:
         self._ocr_attempted = True
         try:
             import easyocr
-            self.reader = easyocr.Reader(["en"], gpu=False, verbose=False)
+            cuda_available = self._cuda_available()
+            use_gpu = settings.AI_DEVICE.lower() != "cpu" and cuda_available
+            self._easyocr_device = self._inference_device(cuda_available)
+            self.reader = easyocr.Reader(
+                list(settings.OCR_LANGUAGES),
+                gpu=use_gpu,
+                verbose=False,
+            )
         except Exception as exc:
             self.reader = None
             self._easyocr_error = type(exc).__name__
@@ -147,7 +180,7 @@ class ALPRService:
                 source=image,
                 conf=settings.ALPR_CONFIDENCE_THRESHOLD,
                 imgsz=settings.ALPR_IMAGE_SIZE,
-                device=settings.AI_DEVICE,
+                device=self._inference_device(),
                 verbose=False,
             )[0]
             if len(result.boxes) == 0:
@@ -182,7 +215,7 @@ class ALPRService:
                 source=image,
                 conf=settings.ALPR_CONFIDENCE_THRESHOLD,
                 imgsz=settings.ALPR_IMAGE_SIZE,
-                device=settings.AI_DEVICE,
+                device=self._inference_device(),
                 verbose=False,
             )[0]
             detections = []
@@ -204,17 +237,39 @@ class ALPRService:
         candidates = []
         for variant_name, variant in self._preprocess_variants(image):
             try:
-                results = self.reader.readtext(variant, detail=1, paragraph=False, allowlist="ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789- ")
+                results = self.reader.readtext(variant, detail=1, paragraph=False)
                 texts, confs = [], []
                 for item in results:
                     if len(item) >= 3 and str(item[1]).strip():
                         texts.append(str(item[1]).strip())
                         confs.append(float(item[2]))
                 if texts:
-                    candidates.append({"text": " ".join(texts), "confidence": sum(confs)/len(confs), "language": "en", "engine": "EasyOCR", "variant": variant_name})
-            except Exception:
+                    text = " ".join(texts)
+                    has_bengali = any("\u0980" <= char <= "\u09ff" for char in text)
+                    candidates.append({
+                        "text": text,
+                        "confidence": sum(confs) / len(confs),
+                        "language": "bn" if has_bengali else "en",
+                        "script": self._script_for_text(text),
+                        "engine": "EasyOCR",
+                        "variant": variant_name,
+                    })
+            except Exception as exc:
+                self._easyocr_error = type(exc).__name__
                 continue
         return candidates
+
+    @staticmethod
+    def _script_for_text(text: str) -> str:
+        has_bengali = any("\u0980" <= char <= "\u09ff" for char in text)
+        has_english = any(("A" <= char.upper() <= "Z") for char in text)
+        if has_bengali and has_english:
+            return "MIXED"
+        if has_bengali:
+            return "BENGALI"
+        if has_english:
+            return "ENGLISH"
+        return "UNKNOWN"
  
     def _tesseract_candidates(self, image: np.ndarray):
         if not self._tesseract_available:
@@ -242,8 +297,17 @@ class ALPRService:
                             texts.append(text)
                             scores.append(conf / 100.0)
                     if texts:
-                        candidates.append({"text": " ".join(texts), "confidence": sum(scores)/len(scores), "language": "bn" if lang == "ben" else "en", "engine": "Tesseract", "variant": variant_name})
-                except Exception:
+                        text = " ".join(texts)
+                        candidates.append({
+                            "text": text,
+                            "confidence": sum(scores) / len(scores),
+                            "language": "bn" if lang == "ben" else "en",
+                            "script": self._script_for_text(text),
+                            "engine": "Tesseract",
+                            "variant": variant_name,
+                        })
+                except Exception as exc:
+                    self._tesseract_error = type(exc).__name__
                     continue
         return candidates
 
@@ -258,6 +322,7 @@ class ALPRService:
                 "detector": self.detector_name, "plate_box": plate_box, "region_name": "", "class_bn": "",
                 "class_code": "", "series_number": "", "vehicle_number": "", "vehicle_category": None,
                 "suggested_category_id": None, "ocr_language": None, "ocr_engine": None,
+                "ocr_script": "UNKNOWN",
             }
 
         ranked = []
@@ -267,12 +332,12 @@ class ALPRService:
             ranked.append((score, candidate, parsed))
         _, candidate, parsed = max(ranked, key=lambda x: x[0])
 
-        confidence = min(1.0, candidate["confidence"] + (0.10 if parsed["valid"] else 0))
-        verification_required = confidence < settings.ALPR_CONFIDENCE_THRESHOLD or not parsed["valid"]
+        confidence = candidate["confidence"]
+        verification_required = confidence < settings.OCR_CONFIDENCE_THRESHOLD or not parsed["valid"]
         return {
             "input_image_url": None,
             "license_plate": parsed["normalized_plate"], "normalized_plate": parsed["normalized_plate"],
-            "raw_text": clean(candidate["text"]), "confidence": round(confidence, 4),
+            "raw_text": candidate["text"], "confidence": round(confidence, 4),
             "status": "MANUAL_REQUIRED" if verification_required else "AUTO_ACCEPTED",
             "verification_required": verification_required,
             "detector": f"{self.detector_name} + {candidate['engine']}", "plate_box": plate_box,
@@ -280,6 +345,7 @@ class ALPRService:
             "series_number": parsed["series_number"], "vehicle_number": parsed["vehicle_number"],
             "vehicle_category": parsed["vehicle_category"], "suggested_category_id": parsed["suggested_category_id"],
             "ocr_language": candidate["language"], "ocr_engine": candidate["engine"],
+            "ocr_script": candidate.get("script", self._script_for_text(candidate["text"])),
         }
 
 

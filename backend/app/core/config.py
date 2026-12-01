@@ -22,6 +22,8 @@ class Settings(BaseSettings):
     AUTH_COOKIE_SECURE: bool = False
     AUTH_COOKIE_SAMESITE: str = "lax"
     OCR_ENABLED: bool = True
+    OCR_LANGUAGES: list[str] = ["en", "bn"]
+    OCR_CONFIDENCE_THRESHOLD: float = 0.80
     PLATE_MODEL_PATH: str = "../ai-models/plate_yolo.pt"
     VEHICLE_MODEL_PATH: str = "../ai-models/vehicle_yolo.pt"
     ALPR_CONFIDENCE_THRESHOLD: float = 0.80
@@ -76,6 +78,8 @@ class Settings(BaseSettings):
             raise RuntimeError("PASSWORD_MIN_LENGTH must be at least 12.")
         if not 0 < self.ALPR_CONFIDENCE_THRESHOLD <= 1:
             raise RuntimeError("ALPR_CONFIDENCE_THRESHOLD must be greater than zero and at most one.")
+        if not 0 < self.OCR_CONFIDENCE_THRESHOLD <= 1:
+            raise RuntimeError("OCR_CONFIDENCE_THRESHOLD must be greater than zero and at most one.")
         if self.ALPR_IMAGE_SIZE < 160:
             raise RuntimeError("ALPR_IMAGE_SIZE must be at least 160 pixels.")
 

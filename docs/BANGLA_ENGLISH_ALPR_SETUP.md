@@ -1,6 +1,9 @@
 # Bangla + English ALPR Setup
 
-The ALPR module supports two OCR paths: English OCR with EasyOCR and Bengali/English OCR with Tesseract. A trained YOLO plate detector is optional for image upload testing but required for reliable automatic plate localization on full vehicle frames.
+The ALPR module configures EasyOCR for Bengali and English (`bn`, `en`).
+Tesseract is an optional secondary engine when its executable and language
+data are installed. A trained YOLO plate detector is needed to localize plates
+inside full vehicle frames. No real plate-image accuracy is claimed.
 
 ## 1. Install Tesseract on Windows
 
@@ -28,12 +31,14 @@ venv\Scripts\activate
 pip install -r requirements.txt
 ```
 
-## 3. Configure `.env`
+## 3. Configure `backend\.env`
 
 ```env
 TESSERACT_CMD=C:\Program Files\Tesseract-OCR\tesseract.exe
 BENGALI_OCR_ENABLED=true
 OCR_ENABLED=true
+OCR_LANGUAGES=["en","bn"]
+OCR_CONFIDENCE_THRESHOLD=0.80
 ALPR_CONFIDENCE_THRESHOLD=0.80
 PLATE_MODEL_PATH=../ai-models/plate_yolo.pt
 ```
@@ -51,7 +56,11 @@ The parser also extracts region, Bengali class character, English class code, se
 
 ## 5. Confidence handling
 
-`ALPR_CONFIDENCE_THRESHOLD=0.80` is a configurable review threshold. A result below the threshold or with an invalid plate structure is marked `MANUAL_REQUIRED`. The operator can edit the normalized plate before parking entry.
+`OCR_CONFIDENCE_THRESHOLD=0.80` is a configurable OCR review threshold. A
+result below this value or with an invalid plate structure is marked
+`MANUAL_REQUIRED`. The reported confidence is the OCR engine's score; a valid
+format does not artificially increase it. The operator can edit the
+normalized plate before entry.
 
 ## 6. YOLO model
 

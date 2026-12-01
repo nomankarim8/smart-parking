@@ -29,7 +29,11 @@ Recommended workflow:
 
 ## OCR notes
 
-The current OCR reader is English-character based. Bangladesh-specific plate recognition is improved by combining the plate detector with domain-specific normalization and, for a higher-accuracy research version, a dedicated OCR model/dataset covering the actual plate typography.
+EasyOCR is configured for English and Bengali (`en`, `bn`). Tesseract is an
+optional second engine when installed with the `eng` and `ben` language data.
+Neither integration means the engine has been validated against real
+Bangladesh registration plate images. The API preserves OCR output in
+`raw_text` and returns canonical plate text separately in `normalized_plate`.
 
 ## Manual verification
 
