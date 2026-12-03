@@ -40,7 +40,12 @@ OCR_ENABLED=true
 OCR_LANGUAGES=["en","bn"]
 OCR_CONFIDENCE_THRESHOLD=0.80
 ALPR_CONFIDENCE_THRESHOLD=0.80
-PLATE_MODEL_PATH=../ai-models/plate_yolo.pt
+VEHICLE_MODEL_PATH=../ai-models/vehicle_detector.pt
+PLATE_MODEL_PATH=../ai-models/license_plate_detector.pt
+VEHICLE_CONFIDENCE_THRESHOLD=0.50
+PLATE_CONFIDENCE_THRESHOLD=0.50
+AI_DEVICE=auto
+WEBCAM_INDEX=0
 ```
 
 ## 4. Plate normalization examples
@@ -66,7 +71,7 @@ normalized plate before entry.
 
 Place a compatible trained plate detector at:
 
-`ai-models/plate_yolo.pt`
+`ai-models/license_plate_detector.pt`
 
 Do not treat a generic object-detection model as a license-plate detector. The model should be trained/evaluated on representative plate images from the target deployment context.
 

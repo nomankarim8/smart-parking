@@ -11,7 +11,7 @@ The application can accept an uploaded image and run EasyOCR when `OCR_ENABLED=t
 Place a trained Ultralytics YOLO license-plate detector at:
 
 ```text
-ai-models/plate_yolo.pt
+ai-models/license_plate_detector.pt
 ```
 
 The model should be trained for license-plate bounding boxes. It is not enough to place a generic vehicle-detection model in this file.
@@ -22,7 +22,7 @@ Recommended workflow:
 2. Annotate plate bounding boxes.
 3. Split into train/validation/test sets.
 4. Train a compatible YOLO model.
-5. Copy the trained `.pt` file to `ai-models/plate_yolo.pt`.
+5. Copy the trained `.pt` file to `ai-models/license_plate_detector.pt`.
 6. Restart the backend.
 7. Verify the ALPR response field `detector`.
 8. Measure precision/recall and character-level recognition accuracy on a held-out test set before making any accuracy claim.

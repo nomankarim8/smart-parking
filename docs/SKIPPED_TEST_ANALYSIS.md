@@ -1,15 +1,13 @@
 # Skipped Test Analysis
 
-## Final result
+## Most recent full backend run
 
-**PASS — all tests ran:** `90 passed, 0 skipped` using a newly created,
-separate MariaDB database named with the required
-`smart_parking_test_*` prefix. The disposable database was dropped after the
-run; the configured working database was not changed.
+`python -m pytest -q -rs` completed with **111 passed, 4 skipped**. All four
+skips are the MariaDB concurrency tests because `MYSQL_TEST_DB_NAME` was not
+configured. The six new camera transaction tests use synthetic AI results and
+in-memory SQLite; they do not replace the MariaDB concurrency checks.
 
-The initial `python -m pytest -q -rs` run, without
-`MYSQL_TEST_DB_NAME`, reported `86 passed, 4 skipped`. The four skips were
-concurrency/integration tests, not two:
+No MariaDB connection was made in this pass. The skips are:
 
 | Test | Skip reason |
 |---|---|
@@ -19,30 +17,30 @@ concurrency/integration tests, not two:
 | `test_mysql_duplicate_exit_request_creates_one_payment` | Same guard. |
 
 The tests refuse a database name outside the disposable prefix. Their fixture
-recreates tables only inside that named database. For the verified run, a
-fresh database was created on the configured local MariaDB server at port
-3306, all 90 tests passed, and only that disposable database was removed.
+recreates tables only inside that named database. Set `MYSQL_TEST_DB_NAME` to
+a separate database beginning with `smart_parking_test_` and rerun before
+claiming MariaDB concurrency acceptance. The working database was not accessed
+or changed in the most recent run.
 
-## Concurrency coverage verified
+## Concurrency coverage still required on MariaDB
 
-- Two simultaneous entries for the same vehicle produced one active session
-  and rejected the duplicate.
-- Two different vehicles competing for the last available slot did not
-  over-allocate it.
-- A failed entry with no available slot left no inserted vehicle or active
-  parking record.
-- Concurrent duplicate exit/payment requests created one payment and rejected
-  the duplicate.
+- Same-vehicle entry concurrency.
+- Competition for the last available slot.
+- Failed-entry rollback.
+- Duplicate exit/payment concurrency.
+
+The SQLite camera automation tests separately verify failed-entry rollback,
+duplicate camera handling, and one pending payment followed by authorized
+cash confirmation; SQLite does not prove MariaDB row-lock semantics.
 
 ## Previously hanging password-rotation TestClient case
 
-The password-rotation module was rerun directly:
-`3 passed in 2.49s`. The test client is context-managed and uses an in-memory
-SQLite database with `StaticPool`; the login, forced rotation, old-token
-revocation, weak-password rejection, and password-reuse checks completed
-without hanging. No skip or test deletion was used. The former hang was not
-reproduced, so this run does not establish a historical root cause.
+The password-rotation tests were included in the complete backend run and
+passed. The test client is context-managed and uses an in-memory SQLite
+database with `StaticPool`; no skip or test deletion was used. The former hang
+was not reproduced, so this run does not establish a historical root cause.
 
-The full backend run emitted two dependency deprecation warnings (Starlette's
-`httpx` integration and Passlib's Argon2 version lookup); neither caused a
-test failure.
+The full backend run also emitted existing deprecation warnings, including
+SQLAlchemy model defaults using `datetime.utcnow()`, Starlette's `httpx`
+TestClient integration, and Passlib's Argon2 version lookup. They did not
+cause test failures and were not part of this camera-automation change.

@@ -46,6 +46,7 @@ class EntryIn(BaseModel):
     category_id: int
     ocr_confidence: float|None = Field(default=None,ge=0,le=1)
     raw_ocr_text: str|None = None
+    ocr_language: str|None = None
     entry_image_url: str|None = None
     plate_image_url: str|None = None
     camera_id: int|None = None
@@ -65,6 +66,9 @@ class ExitIn(BaseModel):
     exit_image_url: str|None = None
     transaction_reference: str|None = None
     camera_id: int|None = None
+    ocr_confidence: float|None = Field(default=None,ge=0,le=1)
+    raw_ocr_text: str|None = None
+    ocr_language: str|None = None
 
 class ExitOut(BaseModel):
     record_id: int

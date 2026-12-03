@@ -13,10 +13,11 @@ plate-recognition accuracy, production readiness, or physical-camera operation.
 | Tesseract OCR | BLOCKED | The configured executable is absent; Bengali and English Tesseract language data are unavailable. |
 | OCR language/normalization tests | PASS | Focused tests cover Bengali and English normalization and OCR-confidence/manual-review behavior. |
 | Plate accuracy on real labeled images | NOT TESTED | No authorized, labeled plate-image dataset or dedicated plate checkpoint was supplied. No accuracy result is claimed. |
-| Shared camera manager behavior | PASS | Backend tests cover shared viewers, capture cleanup, reconnection, and health reporting. |
+| Shared camera manager and webcam worker | PASS | Backend tests cover source sharing, mocked webcam start/stop, capture cleanup, reconnection, worker status, and health reporting. |
 | Physical camera/browser stream acceptance | NOT TESTED | No physical-device multi-view browser acceptance run was performed. The webcam smoke run does not establish application stream reliability. |
-| Automatic entry/exit workers | BLOCKED | Persistent camera tracking and automatic entry/exit workers are not implemented; plate localization is also unavailable. Manual/operator workflows remain authoritative. |
-| Backend regression tests | PASS | 90 passed, 0 skipped against the normal test configuration plus a disposable MariaDB concurrency database. |
+| Automatic entry/exit transactions | PARTIAL | Explicit ENTRY/EXIT modes, confidence gates, and existing parking/payment handlers are integrated. Synthetic-result tests pass; real transactions remain blocked by missing plate weights and untested real footage. |
+| Camera transaction tests | PASS | Six tests exercised car/motorcycle entry, duplicate suppression, rollback, blacklist, exit payment, and cash verification with synthetic ALPR results and SQLite. |
+| Backend regression tests | PASS | Current `python -m pytest -q -rs`: 111 passed, 4 skipped because `MYSQL_TEST_DB_NAME` was unset. |
 | Frontend lint, TypeScript, production build | PASS | `npm run lint` and `npm run build` passed; the build runs `tsc -b` before Vite. |
 
 ## Diagnostics
@@ -29,15 +30,15 @@ The readiness diagnostic reported:
 - Tesseract: missing; no language packs available.
 - Real-footage status: `REAL_FOOTAGE_NOT_TESTED`.
 
-The project intentionally does not claim detections, plate accuracy, or
-automatic camera entry/exit in the absence of the required model, dataset, and
-acceptance footage.
+The project does not claim real detections, plate accuracy, or functioning
+real-footage transactions: the dedicated plate model and acceptance footage
+are absent. The tested transaction wiring uses synthetic ALPR results only.
 
 ## Follow-up needed
 
 Supply licensed plate weights and an authorized labeled dataset, validate on a
-held-out set, provide an available camera source, and implement/test the
-persistent automatic entry/exit workers before claiming full ALPR automation.
+held-out set, provide an available camera source, and test MariaDB concurrency
+before claiming operational automatic parking entry/exit.
 See [`AI_MODEL_SETUP.md`](./AI_MODEL_SETUP.md),
 [`BANGLA_ENGLISH_OCR_GUIDE.md`](./BANGLA_ENGLISH_OCR_GUIDE.md),
 [`LAPTOP_WEBCAM_SETUP.md`](./LAPTOP_WEBCAM_SETUP.md), and

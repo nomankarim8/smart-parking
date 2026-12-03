@@ -4,24 +4,35 @@
 
 The backend uses:
 
-- Vehicle detection: `ai-models\vehicle_yolo.pt`
-- Dedicated license-plate detection: `ai-models\plate_yolo.pt`
+- Vehicle detection: `ai-models\vehicle_detector.pt`
+- Dedicated license-plate detection: `ai-models\license_plate_detector.pt`
 
-The local vehicle checkpoint is the official Ultralytics YOLO26n COCO
-detection model, downloaded from the signed `ultralytics/assets` v8.4.0
-release. Its task is `detect`; its classes include `car`, `motorcycle`, `bus`,
-and `truck`. It is not a license-plate detector. The plate model remains
-missing until suitable plate-labeled weights are trained or verified.
+The local vehicle checkpoint is an authentic copy of the Ultralytics YOLO26n
+COCO detection model from the official `ultralytics/assets` v8.4.0 release.
+Its task is `detect`; its classes include `car`, `motorcycle`, `bus`, and
+`truck`. The application filters vehicle results to those supported classes.
+It is not a license-plate detector. The dedicated plate checkpoint remains
+missing until suitable plate-labeled weights are trained or independently
+verified.
 
 The Ultralytics source repository identifies its software license as
-AGPL-3.0. Confirm the applicable terms for the specific model weights,
-Ultralytics package, dataset, and intended deployment before redistribution
-or public hosting. Model weights are excluded from Git by `.gitignore`.
+AGPL-3.0. This does not independently establish the redistribution terms for
+the specific weight asset. Confirm the asset's applicable license, the
+Ultralytics package license, the dataset terms, and the intended deployment
+before redistribution or public hosting. No third-party plate checkpoint is
+bundled or downloaded because its provenance and license have not been
+verified. Model weights are excluded from Git by `.gitignore`.
 
-The backend expects the paths above when started from `backend\`. Override
-`PLATE_MODEL_PATH` or `VEHICLE_MODEL_PATH` in the local backend environment
-configuration for other locations. CPU is the default; CUDA is used only
-when configured and actually available.
+The default paths are relative to the project root and configurable with
+`VEHICLE_MODEL_PATH` and `PLATE_MODEL_PATH` in `backend\.env`. An existing
+`.env` value overrides `.env.example`; change only these two values when
+adopting the new filenames. The default `AI_DEVICE=auto` uses CPU when CUDA
+is unavailable and selects CUDA only when PyTorch reports it available.
+`AI_DEVICE=cpu` keeps inference on CPU.
+
+Separate thresholds are `VEHICLE_CONFIDENCE_THRESHOLD` and
+`PLATE_CONFIDENCE_THRESHOLD`; `OCR_CONFIDENCE_THRESHOLD` controls OCR review.
+The legacy `ALPR_CONFIDENCE_THRESHOLD` remains for existing clients.
 
 ## Diagnostics
 
@@ -59,17 +70,21 @@ invalid, or unlocalized text requires manual review.
 
 ## Camera and parking boundary
 
-USB sources use a numeric camera index (normally `0`) in Camera Management.
-The shared capture manager selects DirectShow on Windows, shares a capture
-between viewers, and reconnects after frame-read failure. Camera Management
-and CCTV Monitor remain separate from the Dashboard.
+The laptop webcam index defaults to `0` and is configurable with
+`WEBCAM_INDEX`. Authenticated operators can call
+`POST /api/v1/cameras/webcam/start`, `GET /api/v1/cameras/webcam/status`, and
+`POST /api/v1/cameras/webcam/stop`. Inference runs in a persistent background
+worker, not in the request. The shared capture manager shares the webcam
+source with other local viewers in the same backend process and releases it
+when the worker and viewers stop. Camera Management and CCTV Monitor remain
+separate from the Dashboard.
 
-There is no unattended automatic entry/exit worker. Camera ALPR remains
-operator-started; a missing dedicated plate detector forces manual
-verification. Exit payment and slot release continue through the existing
-verified workflow; OCR never marks a payment paid.
+Starting the worker does not create a parking entry, exit a vehicle, or alter
+billing. A missing dedicated plate detector produces a clear missing-model
+state and no plate result. Real-time ALPR is not verified until genuine
+weights and actual webcam footage have been tested.
 
 See [`BANGLA_ENGLISH_OCR_GUIDE.md`](./BANGLA_ENGLISH_OCR_GUIDE.md),
 [`LAPTOP_WEBCAM_SETUP.md`](./LAPTOP_WEBCAM_SETUP.md),
 [`BANGLADESH_PLATE_MODEL_TRAINING.md`](./BANGLADESH_PLATE_MODEL_TRAINING.md),
-and [`AI_ACCEPTANCE_TEST_REPORT.md`](./AI_ACCEPTANCE_TEST_REPORT.md).
+and [`AI_INTEGRATION_GUIDE.md`](./AI_INTEGRATION_GUIDE.md).

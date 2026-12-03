@@ -86,3 +86,29 @@ def test_capture_manager_reconnects_after_camera_read_failure(monkeypatch):
     finally:
         manager.close_all()
     assert not session.thread.is_alive()
+
+
+def test_capture_manager_shares_the_same_webcam_source_across_camera_ids(monkeypatch):
+    manager = SharedCameraCaptureManager()
+    captures = []
+
+    def open_capture(*_args):
+        capture = FakeCapture()
+        captures.append(capture)
+        return capture
+
+    monkeypatch.setattr("app.cameras.stream.platform.system", lambda: "Linux")
+    monkeypatch.setattr("app.cameras.stream.cv2.VideoCapture", open_capture)
+
+    camera_stream = manager.acquire(7, 0)
+    webcam_worker = manager.acquire(-1, "0")
+    assert webcam_worker is camera_stream
+    assert manager.health(7)["viewer_count"] == 2
+    assert manager.health(-1)["viewer_count"] == 2
+    assert len(captures) == 1
+
+    manager.release(-1)
+    assert manager.health(7)["viewer_count"] == 1
+    manager.release(7)
+    assert manager.health(-1)["state"] == "OFFLINE"
+    assert captures[0].release_count == 1

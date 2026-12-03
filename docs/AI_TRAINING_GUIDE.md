@@ -68,7 +68,7 @@ weights automatically:
 Set-Location .\backend
 ..\venv\Scripts\python.exe train_plate_model.py `
   --data "C:\licensed-datasets\bd-plates\plates.yaml" `
-  --weights "..\ai-models\vehicle_yolo.pt" --imgsz 640 --epochs 100
+  --weights "..\ai-models\vehicle_detector.pt" --imgsz 640 --epochs 100
 ```
 
 Record precision, recall, mAP50, mAP50-95, false detections, missed plates,
@@ -83,7 +83,8 @@ diagnostic:
 
 ```powershell
 New-Item -ItemType Directory -Force ..\ai-models | Out-Null
-Copy-Item "runs\detect\train\weights\best.pt" "..\ai-models\plate_yolo.pt"
+Copy-Item "runs\plate-detection\bangladesh-plates\weights\best.pt" `
+  "..\ai-models\license_plate_detector.pt"
 ..\venv\Scripts\python.exe check_ai.py
 ```
 

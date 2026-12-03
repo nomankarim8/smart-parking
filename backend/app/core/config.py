@@ -24,11 +24,21 @@ class Settings(BaseSettings):
     OCR_ENABLED: bool = True
     OCR_LANGUAGES: list[str] = ["bn", "en"]
     OCR_CONFIDENCE_THRESHOLD: float = 0.80
-    PLATE_MODEL_PATH: str = "../ai-models/plate_yolo.pt"
-    VEHICLE_MODEL_PATH: str = "../ai-models/vehicle_yolo.pt"
+    PLATE_MODEL_PATH: str = "../ai-models/license_plate_detector.pt"
+    VEHICLE_MODEL_PATH: str = "../ai-models/vehicle_detector.pt"
     ALPR_CONFIDENCE_THRESHOLD: float = 0.80
-    AI_DEVICE: str = "cpu"
+    VEHICLE_CONFIDENCE_THRESHOLD: float = 0.50
+    PLATE_CONFIDENCE_THRESHOLD: float = 0.50
+    AI_DEVICE: str = "auto"
     ALPR_IMAGE_SIZE: int = 640
+    WEBCAM_INDEX: int = 0
+    WEBCAM_FRAME_SKIP: int = 5
+    WEBCAM_INFERENCE_INTERVAL_SECONDS: float = 0.5
+    WEBCAM_PLATE_RECOGNITION_COOLDOWN_SECONDS: float = 10.0
+    WEBCAM_PARKING_ACTION_COOLDOWN_SECONDS: float = 30.0
+    WEBCAM_TRACK_TTL_SECONDS: float = 3.0
+    WEBCAM_START_TIMEOUT_SECONDS: float = 8.0
+    WEBCAM_STOP_TIMEOUT_SECONDS: float = 5.0
     PDF_FONT_PATH: str = ""
     BUSINESS_TIMEZONE: str = "Asia/Dhaka"
     MEDIA_ROOT: str = "uploads"
@@ -74,14 +84,34 @@ class Settings(BaseSettings):
             )
         if self.CAMERA_MAX_USB_INDEX < 0:
             raise RuntimeError("CAMERA_MAX_USB_INDEX must be zero or greater.")
+        if self.WEBCAM_INDEX < 0 or self.WEBCAM_INDEX > self.CAMERA_MAX_USB_INDEX:
+            raise RuntimeError("WEBCAM_INDEX must be between zero and CAMERA_MAX_USB_INDEX.")
+        if self.AI_DEVICE.strip().lower() not in {"auto", "cpu", "cuda"} and not self.AI_DEVICE.strip().isdigit():
+            raise RuntimeError("AI_DEVICE must be 'auto', 'cpu', 'cuda', or a CUDA device index.")
         if self.PASSWORD_MIN_LENGTH < 12:
             raise RuntimeError("PASSWORD_MIN_LENGTH must be at least 12.")
         if not 0 < self.ALPR_CONFIDENCE_THRESHOLD <= 1:
             raise RuntimeError("ALPR_CONFIDENCE_THRESHOLD must be greater than zero and at most one.")
+        if not 0 < self.VEHICLE_CONFIDENCE_THRESHOLD <= 1:
+            raise RuntimeError("VEHICLE_CONFIDENCE_THRESHOLD must be greater than zero and at most one.")
+        if not 0 < self.PLATE_CONFIDENCE_THRESHOLD <= 1:
+            raise RuntimeError("PLATE_CONFIDENCE_THRESHOLD must be greater than zero and at most one.")
         if not 0 < self.OCR_CONFIDENCE_THRESHOLD <= 1:
             raise RuntimeError("OCR_CONFIDENCE_THRESHOLD must be greater than zero and at most one.")
         if self.ALPR_IMAGE_SIZE < 160:
             raise RuntimeError("ALPR_IMAGE_SIZE must be at least 160 pixels.")
+        if self.WEBCAM_FRAME_SKIP < 1:
+            raise RuntimeError("WEBCAM_FRAME_SKIP must be at least one.")
+        if self.WEBCAM_INFERENCE_INTERVAL_SECONDS <= 0:
+            raise RuntimeError("WEBCAM_INFERENCE_INTERVAL_SECONDS must be greater than zero.")
+        if (
+            self.WEBCAM_PLATE_RECOGNITION_COOLDOWN_SECONDS <= 0
+            or self.WEBCAM_PARKING_ACTION_COOLDOWN_SECONDS <= 0
+            or self.WEBCAM_TRACK_TTL_SECONDS <= 0
+        ):
+            raise RuntimeError("Webcam recognition/action cooldowns and track TTL must be greater than zero.")
+        if self.WEBCAM_START_TIMEOUT_SECONDS <= 0 or self.WEBCAM_STOP_TIMEOUT_SECONDS <= 0:
+            raise RuntimeError("Webcam start and stop timeouts must be greater than zero.")
 
     @property
     def CAMERA_ALLOWED_HOST_SET(self) -> set[str]:

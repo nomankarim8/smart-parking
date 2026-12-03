@@ -2,8 +2,8 @@
 
 ## Verified local model
 
-The project has a local copy of official Ultralytics YOLO26n weights at
-`ai-models\vehicle_yolo.pt`. Ultralytics 8.4.136 loaded it as a `detect`
+The project has local official Ultralytics YOLO26n COCO weights at
+`ai-models\vehicle_detector.pt`. Ultralytics 8.4.136 loaded it as a `detect`
 model with the COCO labels. The application maps only model labels `car`,
 `motorcycle`/`motorbike`, `bus`, and `truck` to vehicle types; it filters out
 other labels rather than treating every object as a vehicle.
@@ -23,7 +23,7 @@ From PowerShell:
 
 ```powershell
 Set-Location .\backend
-..\venv\Scripts\python.exe -c "from ultralytics import YOLO; m=YOLO('..\ai-models\vehicle_yolo.pt'); print('task=',m.task,'classes=',m.names)"
+..\venv\Scripts\python.exe -c "from ultralytics import YOLO; m=YOLO('..\ai-models\vehicle_detector.pt'); print('task=',m.task,'classes=',m.names)"
 ```
 
 For the webcam, the project uses the shared FastAPI capture stream rather than

@@ -359,3 +359,60 @@ def test_camera_health_reports_idle_capture_without_opening_source():
         assert response.json()["viewer_count"] == 0
 
     engine.dispose()
+
+
+def test_laptop_webcam_api_exposes_start_stop_and_status(monkeypatch):
+    engine, _session_factory, client = make_camera_client()
+
+    class FakeWebcamService:
+        def start(self):
+            return {"state": "STARTING", "camera_index": 0}
+
+        def stop(self):
+            return {"state": "STOPPED", "camera_index": 0}
+
+        def status(self):
+            return {"state": "RUNNING", "camera_index": 0}
+
+    monkeypatch.setattr(cameras, "laptop_webcam_service", FakeWebcamService())
+    with client:
+        assert client.post("/cameras/webcam/start").json()["state"] == "STARTING"
+        assert client.get("/cameras/webcam/status").json()["state"] == "RUNNING"
+        assert client.post("/cameras/webcam/stop").json()["state"] == "STOPPED"
+
+    engine.dispose()
+
+
+def test_laptop_webcam_stream_requires_a_live_worker_and_returns_mjpeg(monkeypatch):
+    engine, _session_factory, client = make_camera_client()
+
+    class FakeWebcamService:
+        def __init__(self, state, last_error=None):
+            self.current_status = {"state": state, "last_error": last_error}
+
+        def status(self):
+            return self.current_status
+
+        def wait_for_first_frame(self, _timeout):
+            return True
+
+        def stream_frames(self):
+            yield b"--frame\r\nContent-Type: image/jpeg\r\n\r\nreal-frame-bytes\r\n"
+
+    service = FakeWebcamService("RUNNING")
+    monkeypatch.setattr(cameras, "laptop_webcam_service", service)
+    with client:
+        response = client.get("/cameras/webcam/stream")
+        assert response.status_code == 200
+        assert response.headers["content-type"].startswith("multipart/x-mixed-replace")
+        assert b"real-frame-bytes" in response.content
+
+        service.current_status = {
+            "state": "ERROR",
+            "last_error": "Unable to open configured camera source",
+        }
+        response = client.get("/cameras/webcam/stream")
+        assert response.status_code == 503
+        assert response.json()["detail"] == "Unable to open configured camera source"
+
+    engine.dispose()

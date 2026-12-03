@@ -27,11 +27,12 @@ A university-level full-stack CSE project bringing together parking operations, 
 
 ## Final acceptance status
 
-The current regression run verified 84 backend tests (including concurrency
-and rollback checks against an isolated MariaDB database), frontend lint,
-TypeScript checking, and production build. Previous acceptance reports record
-application-flow checks; live login, payment-provider, hardware, and production
-deployment checks were not repeated in this regression run.
+The current regression run passed 111 backend tests; the 4 MariaDB concurrency
+tests skipped because `MYSQL_TEST_DB_NAME` was not configured. Frontend lint,
+TypeScript checking, and production build passed. Camera transaction wiring
+was tested with synthetic ALPR results and an isolated SQLite database; this
+does not validate real plate recognition or MariaDB concurrency. Live login,
+payment-provider, hardware, and production deployment checks were not repeated.
 
 See [FINAL_END_TO_END_TEST_REPORT.md](FINAL_END_TO_END_TEST_REPORT.md),
 [SKIPPED_TEST_ANALYSIS.md](SKIPPED_TEST_ANALYSIS.md), and
@@ -39,9 +40,12 @@ See [FINAL_END_TO_END_TEST_REPORT.md](FINAL_END_TO_END_TEST_REPORT.md),
 
 Physical cameras, trained model weights, OCR language data, merchant providers,
 SMS delivery, Docker runtime, and production HTTPS remain external verification
-items and are not claimed as passing. Continuous automatic camera-driven entry
-and exit workers are not implemented; current camera scanning is operator
-initiated.
+items and are not claimed as passing. An authenticated, operator-controlled
+laptop webcam worker supports explicit ENTRY/EXIT transaction modes when
+verified vehicle and plate weights are installed. The current checkout has no
+verified plate checkpoint, so real camera-driven transactions remain blocked
+and unverified. Charged exits still require the existing authorized payment
+confirmation before a slot is released.
 
 ---
 
@@ -539,7 +543,7 @@ Check the authenticated `/api/v1/alpr/status` diagnostic.
 For automatic plate localization inside full vehicle images, supply a compatible trained model at the configured path, such as:
 
 ```text
-ai-models/plate_yolo.pt
+ai-models/license_plate_detector.pt
 ```
 
 The model must match the inference implementation and should be evaluated on a representative held-out dataset. A missing, generic, or untrained model is not a valid substitute for a trained plate detector.
@@ -551,6 +555,8 @@ See [`docs/ALPR_MODEL_SETUP.md`](docs/ALPR_MODEL_SETUP.md),
 [`docs/FINAL_AI_ACCEPTANCE_REPORT.md`](docs/FINAL_AI_ACCEPTANCE_REPORT.md).
 For current runtime diagnostics, the laptop webcam procedure, and dedicated
 vehicle/plate model training steps, see
+[`docs/AI_INTEGRATION_GUIDE.md`](docs/AI_INTEGRATION_GUIDE.md),
+[`ai-models/README.md`](ai-models/README.md),
 [`docs/AI_MODEL_SETUP.md`](docs/AI_MODEL_SETUP.md),
 [`docs/BANGLA_ENGLISH_OCR_GUIDE.md`](docs/BANGLA_ENGLISH_OCR_GUIDE.md),
 [`docs/YOLO_VEHICLE_TRAINING.md`](docs/YOLO_VEHICLE_TRAINING.md),
@@ -814,7 +820,7 @@ Detailed reports are in `docs/BUG_FIX_REPORT.md`, `docs/PAGINATION_GUIDE.md`, `d
 <details>
 <summary><strong>ALPR does not localize a plate in a full vehicle image</strong></summary>
 
-- Confirm a compatible trained plate detector exists at the configured path, such as `ai-models/plate_yolo.pt`.
+- Confirm a compatible trained plate detector exists at the configured path, such as `ai-models/license_plate_detector.pt`.
 - Confirm that its architecture/classes match the inference code.
 - Install Tesseract with both `eng` and `ben` language data for English and Bengali OCR.
 - Review plate size, blur, lighting, and camera angle.
@@ -855,6 +861,8 @@ Detailed reports are in `docs/BUG_FIX_REPORT.md`, `docs/PAGINATION_GUIDE.md`, `d
 | [`docs/INSTALLATION.md`](docs/INSTALLATION.md) | Installation instructions |
 | [`docs/USER_MANUAL.md`](docs/USER_MANUAL.md) | User-facing application guide |
 | [`docs/ALPR_MODEL_SETUP.md`](docs/ALPR_MODEL_SETUP.md) | ALPR model configuration |
+| [`docs/AI_INTEGRATION_GUIDE.md`](docs/AI_INTEGRATION_GUIDE.md) | Vehicle/plate pipeline and laptop webcam API |
+| [`ai-models/README.md`](ai-models/README.md) | Model asset paths, provenance, licensing, and plate-model setup |
 | [`docs/AI_MODEL_SETUP.md`](docs/AI_MODEL_SETUP.md) | AI model paths, readiness and verification limits |
 | [`docs/ALPR_BANGLA_ENGLISH_GUIDE.md`](docs/ALPR_BANGLA_ENGLISH_GUIDE.md) | Bengali/English OCR and plate normalization |
 | [`docs/CAMERA_SETUP_GUIDE.md`](docs/CAMERA_SETUP_GUIDE.md) | Camera source setup and health checks |

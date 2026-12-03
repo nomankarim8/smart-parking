@@ -115,11 +115,15 @@ recovery behavior.
 
 Demo video uploads are supported. Live stream tickets are camera-scoped and
 short-lived. Camera status is not proof that AI inference is active. The AI
-status endpoint is available at `/api/v1/alpr/status`; without a trained
-`ai-models\plate_yolo.pt`, automatic plate localization and bounding boxes are
-not enabled. A vehicle detector and camera-based parking-slot ROI occupancy
-pipeline are not yet integrated. Do not treat demo video or sensor simulation
-as evidence that those AI features are working.
+status endpoint is available at `/api/v1/alpr/status`. A persistent,
+operator-controlled laptop webcam worker is available at
+`/api/v1/cameras/webcam/start`, `/status`, and `/stop`; it runs vehicle,
+plate, and OCR inference outside HTTP requests. The dedicated plate model is
+still required for localization. Camera Management supports explicit ENTRY
+and EXIT modes only when both models are loaded and detections pass strict
+validation/confidence checks. Charged exits remain pending until authorized
+payment confirmation. Do not treat synthetic unit tests or demo video as real
+webcam ALPR evidence.
 
 Camera source URLs are not exposed by the camera API; it returns a
 `stream_configured` boolean instead. Network camera hosts must be explicitly

@@ -1,5 +1,6 @@
 import os
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta
 from types import SimpleNamespace
 
 import pytest
@@ -162,6 +163,7 @@ def test_mysql_duplicate_exit_request_creates_one_payment(mysql_database):
             vehicle_id=vehicle.vehicle_id,
             slot_id=slot.slot_id,
             status=ParkingStatus.PARKED,
+            entry_time=datetime.utcnow() - timedelta(hours=1),
         )
         db.add(record)
         db.add(PricingRule(

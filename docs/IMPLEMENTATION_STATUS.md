@@ -70,21 +70,23 @@ environment. See the fallback commands in `docs/WINDOWS_RUNBOOK.md`.
 
 ## Not complete / external blockers
 
-- No trained `plate_yolo.pt` or `vehicle_yolo.pt` weights are present. No model
-  was fabricated or downloaded. Automatic vehicle/plate detection and
-  camera-derived bounding boxes therefore remain disabled until appropriate
-  licensed weights are supplied and evaluated on representative local data.
+- The authentic YOLO26n COCO vehicle checkpoint is present locally as
+  `ai-models\vehicle_detector.pt`; it is not plate-trained. The dedicated
+  `ai-models\license_plate_detector.pt` checkpoint and authorized evaluation
+  dataset remain missing. The worker reports this state instead of fabricating
+  plate detections.
 - The repository does not yet have parking-space ROI configuration or a
   temporally smoothed camera-occupancy worker. Slot occupancy continues to
   reflect parking transactions and the explicitly labelled sensor simulator;
   it is not inferred from video.
-- CCTV Monitor still opens a camera source per viewer. A shared capture manager,
-  bounded reconnect/health history, and a camera connection-test API are still
-  needed for multi-viewer production deployment.
-- Tesseract executable/language data and EasyOCR are not installed in this
-  workstation's current Python environment. OCR results depend on installing
-  those optional runtime requirements; Bengali and English OCR quality still
-  needs test images and measured accuracy.
+- The built-in webcam worker is operator-controlled through authenticated
+  start/stop/status API routes and shares a same-source capture within a
+  backend process. Physical webcam ALPR and plate accuracy still require
+  genuine weights and representative footage.
+- EasyOCR is installed and Bengali/English configuration is present.
+  Initialization success does not establish OCR accuracy. Tesseract remains
+  optional and its executable/language data are not available in the verified
+  environment.
 - Live camera hardware and payment/SMS merchant credentials were not available
   for end-to-end testing. Provider callback/production payment operation is
   not certified by the local test suite.

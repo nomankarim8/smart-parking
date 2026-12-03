@@ -3,6 +3,7 @@ from importlib.util import find_spec
 from pathlib import Path
 from importlib.metadata import PackageNotFoundError, version
 import threading
+from typing import Protocol
  
 import cv2
 import numpy as np
@@ -24,6 +25,30 @@ PLATE_CLASS_NAMES = {
     "licence plate",
     "number plate",
 }
+_MODEL_CACHE: dict[tuple[str, str, int, int], object] = {}
+_MODEL_CACHE_LOCK = threading.RLock()
+_MODEL_INFERENCE_LOCK = threading.RLock()
+
+
+class WebcamRecognitionCache(Protocol):
+    def begin_frame(self) -> None: ...
+
+    def track_vehicle(self, box: list[int], vehicle_type: str) -> str: ...
+
+    def match_plate(
+        self,
+        vehicle_track_id: str,
+        box: list[int],
+        crop: np.ndarray,
+    ) -> tuple[str, dict] | None: ...
+
+    def remember_plate(
+        self,
+        vehicle_track_id: str,
+        box: list[int],
+        crop: np.ndarray,
+        result: dict,
+    ) -> str: ...
 
 
 class ALPRService:
@@ -44,13 +69,13 @@ class ALPRService:
         self._inference_error: str | None = None
         self._ocr_init_lock = threading.Lock()
         self._ocr_read_lock = threading.Lock()
-        self._model_inference_lock = threading.RLock()
+        self._model_inference_lock = _MODEL_INFERENCE_LOCK
         self.detector_name = "Manual verification"
 
         self.plate_model_path = self._resolve_model_path(settings.PLATE_MODEL_PATH)
         if self.plate_model_path.is_file():
             try:
-                self.detector = self._load_detector(self.plate_model_path, "plate")
+                self.detector = self._cached_detector(self.plate_model_path, "plate")
                 self.detector_name = "YOLO"
             except Exception as exc:
                 self.detector = None
@@ -59,7 +84,7 @@ class ALPRService:
         self.vehicle_model_path = self._resolve_model_path(settings.VEHICLE_MODEL_PATH)
         if self.vehicle_model_path.is_file():
             try:
-                self.vehicle_detector = self._load_detector(self.vehicle_model_path, "vehicle")
+                self.vehicle_detector = self._cached_detector(self.vehicle_model_path, "vehicle")
             except Exception as exc:
                 self.vehicle_detector = None
                 self._vehicle_detector_error = self._format_error(exc)
@@ -119,6 +144,17 @@ class ALPRService:
         if expected_kind == "plate" and not normalized_names.intersection(PLATE_CLASS_NAMES):
             raise ValueError("Plate weights contain no recognized license-plate class.")
         return model
+
+    @classmethod
+    def _cached_detector(cls, path: Path, expected_kind: str):
+        stat = path.stat()
+        cache_key = (str(path.resolve()), expected_kind, stat.st_mtime_ns, stat.st_size)
+        with _MODEL_CACHE_LOCK:
+            model = _MODEL_CACHE.get(cache_key)
+            if model is None:
+                model = cls._load_detector(path, expected_kind)
+                _MODEL_CACHE[cache_key] = model
+            return model
 
     def status(self) -> dict:
         plate_model_exists = self.plate_model_path.is_file()
@@ -281,6 +317,8 @@ class ALPRService:
                 "cuda_available": cuda_available,
                 "image_size": settings.ALPR_IMAGE_SIZE,
                 "confidence_threshold": settings.ALPR_CONFIDENCE_THRESHOLD,
+                "vehicle_confidence_threshold": settings.VEHICLE_CONFIDENCE_THRESHOLD,
+                "plate_confidence_threshold": settings.PLATE_CONFIDENCE_THRESHOLD,
                 "ocr_confidence_threshold": settings.OCR_CONFIDENCE_THRESHOLD,
                 "opencv_version": cv2.__version__,
             },
@@ -301,11 +339,16 @@ class ALPRService:
             return False
 
     def _inference_device(self, cuda_available: bool | None = None) -> str:
-        if settings.AI_DEVICE.lower() == "cpu":
+        configured = settings.AI_DEVICE.strip().lower()
+        if configured == "cpu":
             return "cpu"
         if cuda_available is None:
             cuda_available = self._cuda_available()
-        return settings.AI_DEVICE if cuda_available else "cpu"
+        if not cuda_available:
+            return "cpu"
+        if configured in {"auto", "cuda"}:
+            return "0"
+        return settings.AI_DEVICE
  
     def initialize_ocr(self) -> None:
         self._ensure_easyocr()
@@ -320,7 +363,7 @@ class ALPRService:
             try:
                 import easyocr
                 cuda_available = self._cuda_available()
-                use_gpu = settings.AI_DEVICE.lower() != "cpu" and cuda_available
+                use_gpu = self._inference_device(cuda_available) != "cpu"
                 self._easyocr_device = self._inference_device(cuda_available)
                 self.reader = easyocr.Reader(
                     list(settings.OCR_LANGUAGES),
@@ -332,34 +375,73 @@ class ALPRService:
                 self.reader = None
                 self._easyocr_error = self._format_error(exc)
 
-    def _detect_plate(self, image: np.ndarray):
+    def _detect_plates(self, image: np.ndarray) -> list[dict]:
         if self.detector is None:
+            return []
+        with self._model_inference_lock:
+            results = self.detector.predict(
+                source=image,
+                conf=settings.PLATE_CONFIDENCE_THRESHOLD,
+                imgsz=settings.ALPR_IMAGE_SIZE,
+                device=self._inference_device(),
+                verbose=False,
+            )
+        if not results:
+            return []
+        result = results[0]
+        if len(result.boxes) == 0:
+            return []
+        names = self._model_class_names(result)
+        class_ids = result.boxes.cls.cpu().numpy().astype(int)
+        confidences = result.boxes.conf.cpu().numpy()
+        boxes = result.boxes.xyxy.cpu().numpy()
+        height, width = image.shape[:2]
+        detections = []
+        for box, confidence, class_id in zip(boxes, confidences, class_ids):
+            class_name = names.get(int(class_id), "").strip().casefold().replace("_", " ")
+            confidence = float(confidence)
+            if (
+                class_name not in PLATE_CLASS_NAMES
+                or confidence < settings.PLATE_CONFIDENCE_THRESHOLD
+            ):
+                continue
+            x1, y1, x2, y2 = box.astype(int).tolist()
+            x1, y1 = max(0, min(x1, width - 1)), max(0, min(y1, height - 1))
+            x2, y2 = max(0, min(x2, width)), max(0, min(y2, height))
+            if x2 <= x1 or y2 <= y1:
+                continue
+            detections.append({
+                "crop": image[y1:y2, x1:x2],
+                "box": [x1, y1, x2, y2],
+                "confidence": round(confidence, 4),
+            })
+        return detections
+
+    def _detect_plate(self, image: np.ndarray):
+        detections = self._detect_plates(image)
+        if not detections:
             return image, None, None
-        try:
-            with self._model_inference_lock:
-                result = self.detector.predict(
-                    source=image,
-                    conf=settings.ALPR_CONFIDENCE_THRESHOLD,
-                    imgsz=settings.ALPR_IMAGE_SIZE,
-                    device=self._inference_device(),
-                    verbose=False,
-                )[0]
-            if len(result.boxes) == 0:
-                return image, None, None
-            
-            confs = result.boxes.conf.cpu().numpy()
-            idx = int(np.argmax(confs))
-            x1, y1, x2, y2 = result.boxes.xyxy[idx].cpu().numpy().astype(int)
-            h, w = image.shape[:2]
-            x1, y1 = max(0, min(x1, w - 1)), max(0, min(y1, h - 1))
-            x2, y2 = max(x1 + 1, min(x2, w)), max(y1 + 1, min(y2, h))
-            return image[y1:y2, x1:x2], [x1, y1, x2, y2], round(float(confs[idx]), 4)
-        except Exception as exc:
-            self._inference_error = self._format_error(exc)
-            return image, None, None
+        detection = max(detections, key=lambda item: item["confidence"])
+        return detection["crop"], detection["box"], detection["confidence"]
 
     def _preprocess_variants(self, image: np.ndarray):
         gray = cv2.cvtColor(image, cv2.COLOR_RGB2GRAY)
+        if gray.shape[0] < 64:
+            scale = 64 / gray.shape[0]
+            gray = cv2.resize(
+                gray,
+                None,
+                fx=scale,
+                fy=scale,
+                interpolation=cv2.INTER_CUBIC,
+            )
+        gray = cv2.fastNlMeansDenoising(
+            gray,
+            None,
+            h=10,
+            templateWindowSize=7,
+            searchWindowSize=21,
+        )
         yield "gray", gray
         enhanced = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8)).apply(gray)
         yield "clahe", enhanced
@@ -367,43 +449,227 @@ class ALPRService:
         _, otsu = cv2.threshold(enhanced, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
         yield "otsu", otsu
 
+    def _infer_vehicles(self, image: np.ndarray) -> list[dict]:
+        if self.vehicle_detector is None:
+            return []
+        with self._model_inference_lock:
+            result = self.vehicle_detector.predict(
+                source=image,
+                conf=settings.VEHICLE_CONFIDENCE_THRESHOLD,
+                imgsz=settings.ALPR_IMAGE_SIZE,
+                device=self._inference_device(),
+                verbose=False,
+            )[0]
+        detections = []
+        names = self._model_class_names(result)
+        class_ids = result.boxes.cls.cpu().numpy().astype(int)
+        for box, confidence, class_id in zip(
+            result.boxes.xyxy.cpu().numpy(),
+            result.boxes.conf.cpu().numpy(),
+            class_ids,
+        ):
+            confidence = float(confidence)
+            if confidence < settings.VEHICLE_CONFIDENCE_THRESHOLD:
+                continue
+            class_name = names.get(int(class_id), "").strip()
+            vehicle_type = VEHICLE_CLASSES.get(class_name.casefold())
+            if vehicle_type is None:
+                continue
+            x1, y1, x2, y2 = box.astype(int).tolist()
+            detections.append({
+                "box": [x1, y1, x2, y2],
+                "confidence": round(float(confidence), 4),
+                "class_id": int(class_id),
+                "class_name": class_name,
+                "vehicle_type": vehicle_type,
+            })
+        return detections
+
     def detect_vehicles(self, data: bytes) -> list[dict]:
         if self.vehicle_detector is None:
             return []
         try:
-            image = self._decode(data)
-            with self._model_inference_lock:
-                result = self.vehicle_detector.predict(
-                    source=image,
-                    conf=settings.ALPR_CONFIDENCE_THRESHOLD,
-                    imgsz=settings.ALPR_IMAGE_SIZE,
-                    device=self._inference_device(),
-                    verbose=False,
-                )[0]
-            detections = []
-            names = self._model_class_names(result)
-            class_ids = result.boxes.cls.cpu().numpy().astype(int)
-            for box, confidence, class_id in zip(
-                result.boxes.xyxy.cpu().numpy(),
-                result.boxes.conf.cpu().numpy(),
-                class_ids,
-            ):
-                class_name = names.get(int(class_id), "").strip()
-                vehicle_type = VEHICLE_CLASSES.get(class_name.casefold())
-                if vehicle_type is None:
-                    continue
-                x1, y1, x2, y2 = box.astype(int).tolist()
-                detections.append({
-                    "box": [x1, y1, x2, y2],
-                    "confidence": round(float(confidence), 4),
-                    "class_id": int(class_id),
-                    "class_name": class_name,
-                    "vehicle_type": vehicle_type,
-                })
-            return detections
+            return self._infer_vehicles(self._decode(data))
         except Exception as exc:
             self._inference_error = self._format_error(exc)
             return []
+
+    @staticmethod
+    def _frame_to_rgb(frame: np.ndarray) -> np.ndarray:
+        if not isinstance(frame, np.ndarray) or frame.size == 0:
+            raise ValueError("Camera frame is empty or invalid.")
+        if frame.ndim == 2:
+            return cv2.cvtColor(frame, cv2.COLOR_GRAY2RGB)
+        if frame.ndim != 3 or frame.shape[2] not in (3, 4):
+            raise ValueError("Camera frame must have 1, 3, or 4 channels.")
+        if frame.shape[2] == 4:
+            return cv2.cvtColor(frame, cv2.COLOR_BGRA2RGB)
+        return cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+
+    def _recognize_plate_crop(self, image: np.ndarray, detection_confidence: float) -> dict:
+        self._inference_error = None
+        candidates = self._easy_candidates(image) + self._tesseract_candidates(image)
+        if not candidates:
+            ocr_ready = self.reader is not None or self._tesseract_available
+            ocr_error = (
+                self._inference_error
+                or (self._easyocr_error if self.reader is None else None)
+                or (self._tesseract_error if self._tesseract_available else None)
+            )
+            return {
+                "raw_text": "",
+                "normalized_plate": "",
+                "confidence": 0.0,
+                "detection_confidence": detection_confidence,
+                "status": (
+                    "OCR_INFERENCE_ERROR" if ocr_error
+                    else "OCR_NO_TEXT" if ocr_ready
+                    else "OCR_UNAVAILABLE"
+                ),
+                "error": ocr_error,
+                "verification_required": True,
+            }
+
+        ranked = []
+        for candidate in candidates:
+            parsed = parse_plate(candidate["text"])
+            score = candidate["confidence"] + (0.20 if parsed["valid"] else 0)
+            ranked.append((score, candidate, parsed))
+        _, candidate, parsed = max(ranked, key=lambda item: item[0])
+        confidence = candidate["confidence"]
+        verification_required = (
+            confidence < settings.OCR_CONFIDENCE_THRESHOLD or not parsed["valid"]
+        )
+        return {
+            "raw_text": candidate["text"],
+            "normalized_plate": parsed["normalized_plate"] if parsed["valid"] else "",
+            "confidence": round(confidence, 4),
+            "detection_confidence": detection_confidence,
+            "ocr_language": candidate["language"],
+            "ocr_engine": candidate["engine"],
+            "ocr_script": candidate.get("script", self._script_for_text(candidate["text"])),
+            "vehicle_category": parsed["vehicle_category"],
+            "status": "MANUAL_REQUIRED" if verification_required else "OCR_COMPLETE",
+            "verification_required": verification_required,
+        }
+
+    def process_frame(
+        self,
+        frame: np.ndarray,
+        recognition_cache: WebcamRecognitionCache | None = None,
+    ) -> dict:
+        try:
+            image = self._frame_to_rgb(frame)
+        except (TypeError, ValueError, cv2.error) as exc:
+            return {"status": "INVALID_FRAME", "error": self._format_error(exc), "vehicles": [], "plates": []}
+
+        if recognition_cache is not None:
+            recognition_cache.begin_frame()
+        if self.vehicle_detector is None:
+            return {
+                "status": "VEHICLE_MODEL_LOAD_ERROR" if self._vehicle_detector_error else "VEHICLE_MODEL_MISSING",
+                "vehicles": [],
+                "plates": [],
+            }
+        try:
+            vehicles = self._infer_vehicles(image)
+        except Exception as exc:
+            self._inference_error = self._format_error(exc)
+            return {
+                "status": "VEHICLE_INFERENCE_ERROR",
+                "error": self._inference_error,
+                "vehicles": [],
+                "plates": [],
+            }
+        if not vehicles:
+            return {"status": "NO_VEHICLE_DETECTIONS", "vehicles": [], "plates": []}
+        if self.detector is None:
+            return {
+                "status": "PLATE_MODEL_LOAD_ERROR" if self._detector_error else "PLATE_MODEL_MISSING",
+                "vehicles": vehicles,
+                "plates": [],
+            }
+
+        plates = []
+        height, width = image.shape[:2]
+        try:
+            for vehicle_index, vehicle in enumerate(vehicles):
+                vehicle_track_id = (
+                    recognition_cache.track_vehicle(
+                        vehicle["box"],
+                        vehicle["vehicle_type"],
+                    )
+                    if recognition_cache is not None
+                    else ""
+                )
+                x1, y1, x2, y2 = vehicle["box"]
+                x1, x2 = max(0, x1), min(width, x2)
+                y1, y2 = max(0, y1), min(height, y2)
+                if x2 <= x1 or y2 <= y1:
+                    continue
+                vehicle_crop = image[y1:y2, x1:x2]
+                for detection in self._detect_plates(vehicle_crop):
+                    plate_box = detection["box"]
+                    global_plate_box = [
+                        plate_box[0] + x1,
+                        plate_box[1] + y1,
+                        plate_box[2] + x1,
+                        plate_box[3] + y1,
+                    ]
+                    cached_recognition = (
+                        recognition_cache.match_plate(
+                            vehicle_track_id,
+                            global_plate_box,
+                            detection["crop"],
+                        )
+                        if recognition_cache is not None
+                        else None
+                    )
+                    if cached_recognition is None:
+                        result = self._recognize_plate_crop(
+                            detection["crop"],
+                            detection["confidence"],
+                        )
+                        plate_track_id = (
+                            recognition_cache.remember_plate(
+                                vehicle_track_id,
+                                global_plate_box,
+                                detection["crop"],
+                                result,
+                            )
+                            if recognition_cache is not None
+                            else None
+                        )
+                        recognition_reused = False
+                    else:
+                        plate_track_id, result = cached_recognition
+                        result = dict(result)
+                        result["detection_confidence"] = detection["confidence"]
+                        recognition_reused = True
+                    result.update({
+                        "vehicle_index": vehicle_index,
+                        "vehicle_type": vehicle["vehicle_type"],
+                        "plate_box": global_plate_box,
+                        "recognition_reused": recognition_reused,
+                    })
+                    if vehicle_track_id:
+                        result["vehicle_track_id"] = vehicle_track_id
+                    if plate_track_id:
+                        result["plate_track_id"] = plate_track_id
+                    plates.append(result)
+        except Exception as exc:
+            self._inference_error = self._format_error(exc)
+            return {
+                "status": "PLATE_OR_OCR_INFERENCE_ERROR",
+                "error": self._inference_error,
+                "vehicles": vehicles,
+                "plates": plates,
+            }
+        return {
+            "status": "PLATE_DETECTIONS_FOUND" if plates else "NO_PLATE_DETECTIONS",
+            "vehicles": vehicles,
+            "plates": plates,
+        }
 
     def _easy_candidates(self, image: np.ndarray):
         self._ensure_easyocr()

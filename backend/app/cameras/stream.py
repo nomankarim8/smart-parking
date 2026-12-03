@@ -12,6 +12,7 @@ class _CaptureSession:
         self.camera_id = camera_id
         self.source = source
         self.latest_frame: bytes | None = None
+        self.frame_sequence = 0
         self.viewer_count = 0
         self.running = True
         self.last_success_at: float | None = None
@@ -72,6 +73,7 @@ class _CaptureSession:
                     if ok:
                         with self.lock:
                             self.latest_frame = encoded.tobytes()
+                            self.frame_sequence += 1
                             self.last_success_at = time.time()
                             self.last_error = None
                     time.sleep(0.05)
@@ -84,30 +86,47 @@ class _CaptureSession:
 class SharedCameraCaptureManager:
     def __init__(self):
         self._sessions: dict[int, _CaptureSession] = {}
+        self._source_sessions: dict[str, _CaptureSession] = {}
         self._lock = threading.Lock()
 
+    @staticmethod
+    def _source_key(source: Union[str, int]) -> str:
+        if isinstance(source, str) and source.isdigit():
+            return str(int(source))
+        return str(source)
+
+    def _remove_session(self, session: _CaptureSession) -> None:
+        for camera_id, active_session in list(self._sessions.items()):
+            if active_session is session:
+                del self._sessions[camera_id]
+        source_key = self._source_key(session.source)
+        if self._source_sessions.get(source_key) is session:
+            del self._source_sessions[source_key]
+
     def acquire(self, camera_id: int, source: Union[str, int]) -> _CaptureSession:
+        source_key = self._source_key(source)
         while True:
             old_session = None
             with self._lock:
-                session = self._sessions.get(camera_id)
-                if session is None:
-                    session = _CaptureSession(camera_id, source)
-                    self._sessions[camera_id] = session
-                    session.start()
-                    with session.lock:
-                        session.viewer_count += 1
-                    return session
-                elif session.source == source:
-                    with session.lock:
-                        session.viewer_count += 1
-                    return session
+                camera_session = self._sessions.get(camera_id)
+                if (
+                    camera_session is not None
+                    and self._source_key(camera_session.source) != source_key
+                ):
+                    old_session = camera_session
+                    self._remove_session(old_session)
                 else:
-                    old_session = session
-                    del self._sessions[camera_id]
+                    session = self._source_sessions.get(source_key)
+                    if session is None:
+                        session = _CaptureSession(camera_id, source)
+                        self._source_sessions[source_key] = session
+                        session.start()
+                    self._sessions[camera_id] = session
+                    with session.lock:
+                        session.viewer_count += 1
+                    return session
             if old_session is not None:
                 old_session.stop()
-                continue
 
     def release(self, camera_id: int) -> None:
         stopped_session = None
@@ -119,15 +138,16 @@ class SharedCameraCaptureManager:
                 session.viewer_count = max(0, session.viewer_count - 1)
                 no_viewers = session.viewer_count == 0
             if no_viewers:
-                del self._sessions[camera_id]
+                self._remove_session(session)
                 stopped_session = session
         if stopped_session is not None:
             stopped_session.stop()
 
     def close_all(self) -> None:
         with self._lock:
-            sessions = list(self._sessions.values())
+            sessions = list(set(self._source_sessions.values()))
             self._sessions.clear()
+            self._source_sessions.clear()
         for session in sessions:
             session.stop()
 
@@ -135,16 +155,25 @@ class SharedCameraCaptureManager:
         with self._lock:
             session = self._sessions.get(camera_id)
         if session is None:
-            return {"state": "OFFLINE", "viewer_count": 0, "last_success_at": None, "last_error": None, "reconnection_count": 0}
+            return {
+                "state": "OFFLINE",
+                "viewer_count": 0,
+                "frame_sequence": 0,
+                "last_success_at": None,
+                "last_error": None,
+                "reconnection_count": 0,
+            }
         with session.lock:
             last_success_at = session.last_success_at
             last_error = session.last_error
             reconnection_count = session.reconnection_count
             viewer_count = session.viewer_count
+            frame_sequence = session.frame_sequence
         stale = last_success_at is None or time.time() - last_success_at > 10
         return {
             "state": "STALE_FEED" if stale else "ONLINE",
             "viewer_count": viewer_count,
+            "frame_sequence": frame_sequence,
             "last_success_at": last_success_at,
             "last_error": last_error,
             "reconnection_count": reconnection_count,

@@ -8,7 +8,7 @@ The backend configures EasyOCR with Bengali and English in one reader:
 OCR_ENABLED=true
 OCR_LANGUAGES=["bn","en"]
 OCR_CONFIDENCE_THRESHOLD=0.80
-AI_DEVICE=cpu
+AI_DEVICE=auto
 ```
 
 Set these values in the local `backend\.env`; never commit that file. EasyOCR

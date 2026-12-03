@@ -80,7 +80,10 @@ def main() -> None:
         print(f"Test recall: {box_metrics.mr:.4f}")
         print(f"Test mAP50: {box_metrics.map50:.4f}")
         print(f"Test mAP50-95: {box_metrics.map:.4f}")
-    print("Copy the checkpoint to ai-models\\plate_yolo.pt only after reviewing test results and license terms.")
+    print(
+        "Copy the checkpoint to ai-models\\license_plate_detector.pt only "
+        "after reviewing test results and license terms."
+    )
 
 
 if __name__ == "__main__":

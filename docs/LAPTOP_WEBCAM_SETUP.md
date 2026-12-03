@@ -2,7 +2,57 @@
 
 ## Configure the built-in webcam
 
-In the separate **Camera Management** page, add:
+The AI worker uses laptop webcam index `0` by default. Change
+`WEBCAM_INDEX` in `backend\.env` if the built-in webcam has another local
+index; it must not exceed `CAMERA_MAX_USB_INDEX`. Only a local webcam source
+is used by this worker.
+
+The persistent worker is controlled through authenticated backend routes:
+
+```text
+POST /api/v1/cameras/webcam/start
+GET  /api/v1/cameras/webcam/status
+POST /api/v1/cameras/webcam/stop
+GET  /api/v1/cameras/webcam/stream
+```
+
+The POST routes use the application's existing authentication/CSRF
+protection. Start returns immediately; use the status route to observe
+`STARTING`, `RUNNING`, `ERROR`, or `STOPPED`. The worker shares the existing
+capture manager with streams for the same local source, processes frames
+outside the HTTP request, and releases its capture when stopped. The
+authenticated MJPEG route streams the latest annotated frame; it returns a
+clear HTTP error if the worker has failed or has not been started. Vehicle and
+plate boxes show detector confidence; plate labels show OCR confidence and
+normalized recognized text when available.
+
+`WEBCAM_FRAME_SKIP` defaults to `5` captured frames per inference and
+`WEBCAM_INFERENCE_INTERVAL_SECONDS` defaults to `0.5` seconds. Both must be
+satisfied before the next inference, preventing unnecessary CPU work.
+`WEBCAM_PLATE_RECOGNITION_COOLDOWN_SECONDS` defaults to `10`; matched vehicle
+and plate boxes plus a plate-image fingerprint reuse a recent OCR result for
+that track during the cooldown. Tracking expires after
+`WEBCAM_TRACK_TTL_SECONDS` without matching detections. Actual recognition and its
+confidence are preserved; the cache does not invent a plate number.
+
+The worker retains the latest in-memory result and annotated frame. A start
+without a request body is observation-only. To enable parking operations,
+configure a USB gate camera with source matching `WEBCAM_INDEX`, then start
+with an explicit mode, for example:
+
+```json
+{"mode":"ENTRY","camera_id":1}
+```
+
+Use `"EXIT"` for exit processing. Only authorized operational roles can start
+these modes. Automatic entry uses the existing blacklist, active-session,
+slot-allocation, and audit checks. Automatic exit creates the existing pending
+payment; payment verification remains an operator/provider action, and a slot
+is not released while payment is pending. Repeated actions are debounced and
+uncertain detections are reported for manual handling.
+
+For browser viewing, the separate **Camera Management** page can still be
+configured with:
 
 - Name: `LAPTOP-ENTRY-CAMERA`
 - Type: `USB`
@@ -10,11 +60,10 @@ In the separate **Camera Management** page, add:
 - Location: a descriptive local value
 - Source/device index: `0`
 
-USB sources are validated against `CAMERA_MAX_USB_INDEX`. The backend uses
-the shared capture manager and the Windows DirectShow backend for a numeric
-USB source. Multiple authorized browser viewers share the same camera
-session. The capture manager retries after a failed frame and releases the
-capture when the last viewer leaves.
+USB sources use the shared capture manager and the Windows DirectShow
+backend for numeric sources. Multiple authorized viewers of the same source
+share a capture session. The capture manager retries after a failed frame
+and releases the capture when its last viewer leaves.
 
 Do not probe or open the webcam while Camera, Teams, Zoom, or another
 application is using it. To perform a one-frame diagnostic:
@@ -38,7 +87,11 @@ uses `opencv-python-headless`; therefore the standalone command
 Do not replace the server's headless OpenCV dependency merely to enable
 `imshow()`.
 
-The built-in webcam can be used as an ENTRY or EXIT camera, but the current
-system does not run an unattended entry/exit worker. Camera ALPR remains
-operator-started and manual entry/exit remain available. No physical gate
-hardware is used.
+The AI worker is explicitly operator-started and creates transactions only
+when an ENTRY/EXIT mode is selected and confidence/validation gates pass. The
+camera API can expose `MODEL_MISSING`, `NO_VEHICLE_DETECTIONS`,
+`PLATE_MODEL_MISSING`, or OCR/manual-review status. A verified plate
+checkpoint is currently missing. The real webcam can be probed and streamed,
+but plate detection/recognition and transaction results must not be reported
+as operational until genuine weights are installed and exercised on real
+footage. No physical gate hardware is used.

@@ -1,15 +1,49 @@
 import { useEffect, useMemo, useState } from 'react';
-import { CircleDot, Edit3, MapPin, Plus, Save, Trash2, UploadCloud, Video, X } from 'lucide-react';
+import { CircleDot, Edit3, MapPin, Play, Plus, Save, Square, Trash2, UploadCloud, Video, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import api from '../services/api';
  
 type CameraRole = 'ENTRY' | 'EXIT' | 'PARKING_ZONE';
 type CameraType = 'USB' | 'IP' | 'RTSP' | 'UPLOAD' | 'DEMO';
 type CameraStatus = 'ONLINE' | 'OFFLINE' | 'UNKNOWN';
+type ParkingMode = 'ENTRY' | 'EXIT';
 type AIReadiness = {
   plate_detector: { readiness: string };
   vehicle_detector: { readiness: string };
   ocr: { readiness: string };
+};
+
+type WebcamPlateResult = {
+  normalized_plate: string;
+  raw_text: string;
+  confidence: number;
+  detection_confidence: number;
+  status: string;
+  parking_action?: {
+    status: string;
+    detail?: string;
+    record_id?: number;
+    slot?: string;
+    payment_status?: string;
+    net_amount?: number;
+  };
+};
+
+type WebcamStatus = {
+  state: string;
+  running: boolean;
+  camera_index: number;
+  operation_mode: ParkingMode | null;
+  operation_camera_id: number | null;
+  last_error: string | null;
+  latest_result: {
+    status: string;
+    plates: WebcamPlateResult[];
+  } | null;
+  models: {
+    vehicle_ready: boolean;
+    plate_ready: boolean;
+  };
 };
 
 type CameraItem = {
@@ -68,6 +102,11 @@ export default function Cameras() {
   const [videoFile, setVideoFile] = useState<File | null>(null);
   const [uploadingVideo, setUploadingVideo] = useState(false);
   const [aiReadiness, setAiReadiness] = useState<AIReadiness | null>(null);
+  const [webcamStatus, setWebcamStatus] = useState<WebcamStatus | null>(null);
+  const [webcamMode, setWebcamMode] = useState<ParkingMode>('ENTRY');
+  const [webcamCameraId, setWebcamCameraId] = useState('');
+  const [webcamMessage, setWebcamMessage] = useState('');
+  const [webcamBusy, setWebcamBusy] = useState(false);
 
   const fetchCameras = async () => {
     try {
@@ -98,6 +137,39 @@ export default function Cameras() {
   const aiReady = aiReadiness?.plate_detector.readiness === 'MODEL_LOADED'
     && aiReadiness.vehicle_detector.readiness === 'MODEL_LOADED'
     && aiReadiness.ocr.readiness === 'OCR_READY';
+  const operationCameras = useMemo(
+    () => cameras.filter(camera =>
+      camera.camera_role === webcamMode && camera.camera_type === 'USB' && camera.stream_configured,
+    ),
+    [cameras, webcamMode],
+  );
+
+  useEffect(() => {
+    if (!operationCameras.some(camera => String(camera.camera_id) === webcamCameraId)) {
+      setWebcamCameraId(String(operationCameras[0]?.camera_id ?? ''));
+    }
+  }, [operationCameras, webcamCameraId]);
+
+  useEffect(() => {
+    let active = true;
+    const refreshStatus = async () => {
+      try {
+        const response = await api.get<WebcamStatus>('/cameras/webcam/status');
+        if (active) setWebcamStatus(response.data);
+      } catch (error: unknown) {
+        if (active) {
+          setWebcamStatus(null);
+          setWebcamMessage(errorMessage(error));
+        }
+      }
+    };
+    void refreshStatus();
+    const interval = window.setInterval(() => { void refreshStatus(); }, 2000);
+    return () => {
+      active = false;
+      window.clearInterval(interval);
+    };
+  }, []);
 
   const updateField = <K extends keyof FormState>(key: K, value: FormState[K]) =>
     setForm(prev => ({ ...prev, [key]: value }));
@@ -181,6 +253,43 @@ export default function Cameras() {
     }
   };
 
+  const startWebcam = async () => {
+    if (!webcamCameraId) {
+      setWebcamMessage(`Configure a USB ${webcamMode} camera with the laptop webcam source first.`);
+      return;
+    }
+    setWebcamBusy(true);
+    setWebcamMessage('');
+    try {
+      const response = await api.post<WebcamStatus>('/cameras/webcam/start', {
+        mode: webcamMode,
+        camera_id: Number(webcamCameraId),
+      });
+      setWebcamStatus(response.data);
+      setWebcamMessage(`${webcamMode} camera mode started. Automatic transactions require valid high-confidence detections.`);
+    } catch (error: unknown) {
+      setWebcamMessage(errorMessage(error));
+    } finally {
+      setWebcamBusy(false);
+    }
+  };
+
+  const stopWebcam = async () => {
+    setWebcamBusy(true);
+    setWebcamMessage('');
+    try {
+      const response = await api.post<WebcamStatus>('/cameras/webcam/stop');
+      setWebcamStatus(response.data);
+      setWebcamMessage('Laptop webcam stopped.');
+    } catch (error: unknown) {
+      setWebcamMessage(errorMessage(error));
+    } finally {
+      setWebcamBusy(false);
+    }
+  };
+
+  const streamUrl = `${api.defaults.baseURL ?? ''}/cameras/webcam/stream`;
+
   return (
     <div className="p-4 sm:p-6 lg:p-8">
       <div className="mb-8 flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
@@ -221,6 +330,67 @@ export default function Cameras() {
           <label className="block"><span className="mb-2 block text-xs font-bold uppercase tracking-wider text-slate-500">Camera</span><select value={videoCameraId} onChange={event=>setVideoCameraId(event.target.value)} className="w-full rounded-xl border border-white/10 bg-slate-950/70 px-4 py-3 text-white">{cameras.map(camera=><option key={camera.camera_id} value={camera.camera_id}>{camera.camera_name} · {camera.camera_role}</option>)}</select></label>
           <label className="block"><span className="mb-2 block text-xs font-bold uppercase tracking-wider text-slate-500">Video clip</span><input type="file" accept="video/mp4,video/quicktime,video/x-msvideo,video/x-matroska,video/webm,.mp4,.mov,.avi,.mkv,.webm" onChange={event=>setVideoFile(event.target.files?.[0]||null)} className="w-full rounded-xl border border-white/10 bg-slate-950/70 px-3 py-2.5 text-sm text-slate-300 file:mr-3 file:rounded-lg file:border-0 file:bg-indigo-500/15 file:px-3 file:py-2 file:text-xs file:font-bold file:text-indigo-200"/></label>
           <button type="button" disabled={uploadingVideo||!videoFile} onClick={()=>void uploadDemoVideo()} className="inline-flex items-center justify-center gap-2 rounded-xl bg-indigo-500 px-4 py-3 text-sm font-bold text-white disabled:opacity-50"><UploadCloud size={17}/>{uploadingVideo?'UPLOADING…':'UPLOAD VIDEO'}</button>
+        </div>}
+      </section>
+
+      <section className="glass mt-6 rounded-2xl p-5 sm:p-6">
+        <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+          <div>
+            <h2 className="text-xl font-black text-white">Laptop Webcam Parking Mode</h2>
+            <p className="mt-1 max-w-3xl text-sm text-slate-400">
+              Explicitly select ENTRY or EXIT to let verified AI detections call the existing parking workflow.
+              Uncertain readings require operator handling.
+            </p>
+          </div>
+          <span className={`w-fit rounded-full px-3 py-1 text-xs font-black ${webcamStatus?.running ? 'bg-emerald-400/10 text-emerald-200' : webcamStatus?.state === 'ERROR' ? 'bg-rose-400/10 text-rose-200' : 'bg-white/10 text-slate-300'}`}>
+            {webcamStatus?.state ?? 'STATUS UNAVAILABLE'}
+          </span>
+        </div>
+        <div className="grid gap-3 md:grid-cols-[1fr_1.5fr_auto] md:items-end">
+          <label className="block">
+            <span className="mb-2 block text-xs font-bold uppercase tracking-wider text-slate-500">Operation mode</span>
+            <select value={webcamMode} onChange={event => setWebcamMode(event.target.value as ParkingMode)} disabled={webcamStatus?.running} className="w-full rounded-xl border border-white/10 bg-slate-950/70 px-4 py-3 text-white">
+              <option value="ENTRY">ENTRY · create parking session</option>
+              <option value="EXIT">EXIT · calculate fee and request payment</option>
+            </select>
+          </label>
+          <label className="block">
+            <span className="mb-2 block text-xs font-bold uppercase tracking-wider text-slate-500">Configured gate camera</span>
+            <select value={webcamCameraId} onChange={event => setWebcamCameraId(event.target.value)} disabled={webcamStatus?.running} className="w-full rounded-xl border border-white/10 bg-slate-950/70 px-4 py-3 text-white">
+              <option value="">Select a configured USB camera</option>
+              {operationCameras.map(camera => <option key={camera.camera_id} value={camera.camera_id}>{camera.camera_name} · source must match webcam index</option>)}
+            </select>
+          </label>
+          {webcamStatus?.running
+            ? <button type="button" disabled={webcamBusy} onClick={() => void stopWebcam()} className="inline-flex items-center justify-center gap-2 rounded-xl border border-rose-400/20 bg-rose-400/10 px-4 py-3 text-sm font-bold text-rose-200 disabled:opacity-50"><Square size={16}/>{webcamBusy ? 'STOPPING…' : 'STOP WEBCAM'}</button>
+            : <button type="button" disabled={webcamBusy || !aiReady || !webcamCameraId} onClick={() => void startWebcam()} className="inline-flex items-center justify-center gap-2 rounded-xl bg-indigo-500 px-4 py-3 text-sm font-bold text-white disabled:opacity-50"><Play size={16}/>{webcamBusy ? 'STARTING…' : `START ${webcamMode}`}</button>}
+        </div>
+        <p className="mt-3 text-xs text-slate-500">
+          Camera index {webcamStatus?.camera_index ?? 0}. Both genuine model weights and OCR readiness are required to start automatic mode.
+          Charged exits create one pending payment; an authorized operator must verify payment before the slot is released.
+        </p>
+        {!aiReady && <p className="mt-2 text-sm text-amber-300">Automatic mode is unavailable until vehicle detection, plate detection, and OCR are ready.</p>}
+        {webcamMessage && <div className="mt-3 rounded-xl border border-indigo-400/20 bg-indigo-400/10 px-4 py-3 text-sm text-indigo-100">{webcamMessage}</div>}
+        {webcamStatus?.last_error && <div className="mt-3 rounded-xl border border-rose-400/20 bg-rose-400/10 px-4 py-3 text-sm text-rose-200">{webcamStatus.last_error}</div>}
+        {webcamStatus?.running && <div className="mt-4 grid gap-4 lg:grid-cols-[1.3fr_1fr]">
+          <div className="overflow-hidden rounded-xl border border-white/10 bg-slate-950">
+            <img src={streamUrl} crossOrigin="use-credentials" alt="Annotated laptop webcam stream" className="aspect-video w-full object-contain" />
+          </div>
+          <div className="space-y-2">
+            <div className="text-xs font-bold uppercase tracking-wider text-slate-500">
+              {webcamStatus.operation_mode ?? 'Observation'} · {webcamStatus.latest_result?.status ?? 'Waiting for inference'}
+            </div>
+            {webcamStatus.latest_result?.plates.length
+              ? webcamStatus.latest_result.plates.map((plate, index) => (
+                <div key={`${plate.normalized_plate}-${index}`} className="rounded-xl border border-white/10 bg-white/[0.03] p-3">
+                  <div className="font-bold text-white">{plate.normalized_plate || plate.raw_text || 'Unrecognized plate'}</div>
+                  <div className="mt-1 text-xs text-slate-400">Plate {plate.detection_confidence.toFixed(3)} · OCR {plate.confidence.toFixed(3)} · {plate.status}</div>
+                  {plate.parking_action && <div className="mt-2 text-sm font-bold text-indigo-200">{plate.parking_action.status}{plate.parking_action.slot ? ` · slot ${plate.parking_action.slot}` : ''}{plate.parking_action.payment_status === 'PENDING' ? ` · ৳${Number(plate.parking_action.net_amount ?? 0).toFixed(2)} pending` : ''}</div>}
+                  {plate.parking_action?.detail && <p className="mt-1 text-xs text-slate-400">{plate.parking_action.detail}</p>}
+                </div>
+              ))
+              : <p className="rounded-xl border border-dashed border-white/10 p-4 text-sm text-slate-500">No plate results yet. No transaction is created without a genuine detection.</p>}
+          </div>
         </div>}
       </section>
 

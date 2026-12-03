@@ -2,13 +2,20 @@ from pathlib import Path
 from uuid import uuid4
 
 import cv2
-from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
+from fastapi import APIRouter, Body, Depends, File, HTTPException, Query, UploadFile, status
 from fastapi.responses import StreamingResponse
 from jose import JWTError, jwt
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
+from typing import Literal
 
 from app.api.deps import current_user, require_roles
 from app.cameras.stream import CameraStream, camera_capture_manager
+from app.cameras.webcam import (
+    WebcamAutomationUnavailable,
+    WebcamModeConflict,
+    laptop_webcam_service,
+)
 from app.core.config import settings
 from app.core.database import get_db
 from app.core.security import create_camera_stream_ticket
@@ -23,6 +30,11 @@ router = APIRouter()
 CAMERA_VIDEO_DIR = camera_demo_root()
 MAX_VIDEO_BYTES = 100 * 1024 * 1024
 ALLOWED_VIDEO_TYPES = {".mp4", ".avi", ".mov", ".mkv", ".webm"}
+
+
+class WebcamStart(BaseModel):
+    mode: Literal["ENTRY", "EXIT"] | None = None
+    camera_id: int | None = Field(default=None, gt=0)
 
 
 def serialize(camera: Camera) -> dict:
@@ -61,6 +73,90 @@ def camera_health(
         "camera_type": camera.camera_type.value,
         **camera_capture_manager.health(camera_id),
     }
+
+
+@router.post("/webcam/start", status_code=status.HTTP_202_ACCEPTED)
+def start_laptop_webcam(
+    payload: WebcamStart | None = Body(default=None),
+    db: Session = Depends(get_db),
+    user=Depends(current_user),
+):
+    mode = payload.mode if payload else None
+    camera_id = payload.camera_id if payload else None
+    if mode is None and camera_id is not None:
+        raise HTTPException(422, "Select an ENTRY or EXIT mode with its matching camera.")
+    if mode is not None:
+        if user.role.role_name not in {"SUPER_ADMIN", "ADMIN", "OPERATOR"}:
+            raise HTTPException(403, "Insufficient permission for automatic parking mode.")
+        if camera_id is None:
+            raise HTTPException(422, "Automatic parking mode requires a configured gate camera.")
+        camera = db.get(Camera, camera_id)
+        expected_role = CameraRole.ENTRY if mode == "ENTRY" else CameraRole.EXIT
+        if not camera:
+            raise HTTPException(404, "Selected gate camera not found.")
+        if camera.camera_role != expected_role:
+            raise HTTPException(422, f"Selected camera is not configured as an {mode} camera.")
+        if camera.camera_type != CameraType.USB:
+            raise HTTPException(422, "Automatic parking mode only supports the configured laptop USB webcam.")
+        try:
+            source = validate_camera_source(
+                camera.camera_type,
+                decrypt_camera_source(camera.stream_url),
+            )
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        if source is None or int(source) != settings.WEBCAM_INDEX:
+            raise HTTPException(
+                422,
+                "Configure the selected USB camera source to match WEBCAM_INDEX.",
+            )
+    try:
+        if mode is None:
+            return laptop_webcam_service.start()
+        return laptop_webcam_service.start(mode, camera_id, user.user_id)
+    except WebcamModeConflict as exc:
+        raise HTTPException(409, str(exc)) from exc
+    except WebcamAutomationUnavailable as exc:
+        raise HTTPException(503, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(503, "Unable to start the laptop webcam worker") from exc
+
+
+@router.post("/webcam/stop")
+def stop_laptop_webcam(_=Depends(current_user)):
+    return laptop_webcam_service.stop()
+
+
+@router.get("/webcam/status")
+def laptop_webcam_status(_=Depends(current_user)):
+    return laptop_webcam_service.status()
+
+
+@router.get("/webcam/stream")
+def stream_laptop_webcam(_=Depends(current_user)):
+    webcam_status = laptop_webcam_service.status()
+    if webcam_status["state"] not in {"STARTING", "RUNNING"}:
+        detail = webcam_status["last_error"] or "Start the laptop webcam before opening its stream."
+        raise HTTPException(
+            status_code=503 if webcam_status["state"] == "ERROR" else 409,
+            detail=detail,
+        )
+    if not laptop_webcam_service.wait_for_first_frame(settings.WEBCAM_START_TIMEOUT_SECONDS):
+        webcam_status = laptop_webcam_service.status()
+        detail = webcam_status["last_error"] or "Timed out waiting for the first annotated webcam frame."
+        raise HTTPException(503, detail)
+    return StreamingResponse(
+        laptop_webcam_service.stream_frames(),
+        media_type="multipart/x-mixed-replace; boundary=frame",
+        headers={
+            "Cache-Control": "no-cache, no-store, must-revalidate",
+            "Pragma": "no-cache",
+            "Expires": "0",
+            "X-Accel-Buffering": "no",
+        },
+    )
 
 
 @router.post("/", status_code=status.HTTP_201_CREATED)

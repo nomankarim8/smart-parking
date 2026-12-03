@@ -5,6 +5,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.core.config import settings
 from app.core.database import init_db
 from app.api.v1.api import api_router
+from app.cameras.stream import camera_capture_manager
+from app.cameras.webcam import laptop_webcam_service
 
 app = FastAPI(title=settings.PROJECT_NAME, version="1.0.0", docs_url="/docs", redoc_url="/redoc")
 app.add_middleware(CORSMiddleware, allow_origins=settings.CORS_ORIGINS, allow_credentials=True, allow_methods=["*"], allow_headers=["*"])
@@ -14,6 +16,11 @@ app.include_router(api_router, prefix=settings.API_V1_STR)
 def startup():
     settings.validate_security_configuration()
     init_db()
+
+@app.on_event("shutdown")
+def shutdown():
+    laptop_webcam_service.stop()
+    camera_capture_manager.close_all()
   
 @app.get("/")
 def root():

@@ -100,7 +100,7 @@ def entry(payload:EntryIn,db:Session=Depends(get_db),user=Depends(require_roles(
             class_code=parsed.get("class_code"),
             series_number=parsed.get("series_number"),
             vehicle_number=parsed.get("vehicle_number"),
-            ocr_language=None,
+            ocr_language=payload.ocr_language,
             vehicle_category=parsed.get("vehicle_category"),
             confidence=payload.ocr_confidence or 0,
             image_url=payload.plate_image_url,
@@ -124,7 +124,17 @@ def exit_vehicle(payload:ExitIn,db:Session=Depends(get_db),user=Depends(require_
         camera=db.get(Camera,payload.camera_id)
         if not camera: raise HTTPException(404,"Exit camera not found")
         if camera.camera_role != CameraRole.EXIT: raise HTTPException(400,"Selected camera is not configured as an EXIT camera")
-    plate=normalize(payload.license_plate); vehicle=db.query(Vehicle).filter_by(normalized_plate=plate).first()
+    parsed = parse_plate(payload.raw_ocr_text or payload.license_plate)
+    if payload.ocr_confidence is not None and (
+        payload.ocr_confidence < settings.OCR_CONFIDENCE_THRESHOLD
+        or not parsed.get("valid")
+    ):
+        raise HTTPException(
+            409,
+            "Plate recognition requires manual verification before vehicle exit.",
+        )
+    plate=parsed["normalized_plate"] if parsed.get("valid") else normalize(payload.license_plate)
+    vehicle=db.query(Vehicle).filter_by(normalized_plate=plate).first()
     if not vehicle: raise HTTPException(404,"Vehicle not found")
     record=db.query(ParkingRecord).filter_by(vehicle_id=vehicle.vehicle_id,status=ParkingStatus.PARKED).with_for_update().first()
     if not record:
@@ -160,7 +170,28 @@ def exit_vehicle(payload:ExitIn,db:Session=Depends(get_db),user=Depends(require_
         raise HTTPException(422, "Discount cannot exceed the parking fee.")
     record.exit_time=exit_time; record.exit_image_url=payload.exit_image_url
     if payload.camera_id:
-        db.add(PlateDetection(camera_id=payload.camera_id,parking_record_id=record.record_id,normalized_plate=plate,confidence=0,image_url=payload.exit_image_url,verification_status="MANUAL_REQUIRED"))
+        db.add(PlateDetection(
+            camera_id=payload.camera_id,
+            parking_record_id=record.record_id,
+            raw_text=payload.raw_ocr_text,
+            normalized_plate=plate,
+            region_name=parsed.get("region_name"),
+            class_bn=parsed.get("class_bn"),
+            class_code=parsed.get("class_code"),
+            series_number=parsed.get("series_number"),
+            vehicle_number=parsed.get("vehicle_number"),
+            ocr_language=payload.ocr_language,
+            vehicle_category=parsed.get("vehicle_category"),
+            confidence=payload.ocr_confidence or 0,
+            image_url=payload.exit_image_url,
+            verification_status=(
+                "AUTO_ACCEPTED"
+                if payload.ocr_confidence is not None
+                and payload.ocr_confidence >= settings.ALPR_CONFIDENCE_THRESHOLD
+                and parsed.get("valid")
+                else "MANUAL_REQUIRED"
+            ),
+        ))
     no_charge=net<=0
     slot=db.query(ParkingSlot).filter_by(slot_id=record.slot_id).with_for_update().one()
     if slot.current_vehicle_id != vehicle.vehicle_id or slot.status != SlotStatus.OCCUPIED:

@@ -2,7 +2,7 @@
 
 ## Current model gap
 
-`ai-models\plate_yolo.pt` is not present. YOLO26n's COCO checkpoint has no
+`ai-models\license_plate_detector.pt` is not present. YOLO26n's COCO checkpoint has no
 license-plate class and must never be configured as the plate detector.
 No Bangladesh plate dataset with verified license and labels was supplied.
 Do not download or train against a dataset until its source, license,
@@ -50,7 +50,7 @@ requires explicit existing dataset and checkpoint paths:
 Set-Location .\backend
 ..\venv\Scripts\python.exe train_plate_model.py `
   --data "C:\licensed-datasets\bd-plates\plates.yaml" `
-  --weights "..\ai-models\vehicle_yolo.pt" `
+  --weights "..\ai-models\vehicle_detector.pt" `
   --epochs 100 --imgsz 640
 ```
 
@@ -63,7 +63,7 @@ metrics, labels, and licensing:
 
 ```powershell
 Copy-Item "runs\plate-detection\bangladesh-plates\weights\best.pt" `
-  "..\ai-models\plate_yolo.pt"
+  "..\ai-models\license_plate_detector.pt"
 ..\venv\Scripts\python.exe check_ai.py
 ```
 
