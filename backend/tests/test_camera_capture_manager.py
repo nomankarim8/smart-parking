@@ -3,7 +3,7 @@ import time
 
 import numpy as np
 
-from app.cameras.stream import SharedCameraCaptureManager
+from app.cameras.stream import SharedCameraCaptureManager, _DeviceProcessLock
 
 
 class FakeCapture:
@@ -26,7 +26,19 @@ class FakeCapture:
         self.release_count += 1
 
 
+def mock_device_process_lock(monkeypatch):
+    monkeypatch.setattr(
+        "app.cameras.stream._DeviceProcessLock.acquire",
+        lambda _self: True,
+    )
+    monkeypatch.setattr(
+        "app.cameras.stream._DeviceProcessLock.release",
+        lambda _self: None,
+    )
+
+
 def test_capture_manager_shares_capture_and_releases_after_last_viewer(monkeypatch):
+    mock_device_process_lock(monkeypatch)
     manager = SharedCameraCaptureManager()
     captures = []
 
@@ -59,6 +71,7 @@ def test_capture_manager_shares_capture_and_releases_after_last_viewer(monkeypat
 
 
 def test_capture_manager_reconnects_after_camera_read_failure(monkeypatch):
+    mock_device_process_lock(monkeypatch)
     manager = SharedCameraCaptureManager()
     opened = []
     second_capture_ready = threading.Event()
@@ -89,12 +102,15 @@ def test_capture_manager_reconnects_after_camera_read_failure(monkeypatch):
 
 
 def test_capture_manager_shares_the_same_webcam_source_across_camera_ids(monkeypatch):
+    mock_device_process_lock(monkeypatch)
     manager = SharedCameraCaptureManager()
     captures = []
+    capture_opened = threading.Event()
 
     def open_capture(*_args):
         capture = FakeCapture()
         captures.append(capture)
+        capture_opened.set()
         return capture
 
     monkeypatch.setattr("app.cameras.stream.platform.system", lambda: "Linux")
@@ -105,6 +121,7 @@ def test_capture_manager_shares_the_same_webcam_source_across_camera_ids(monkeyp
     assert webcam_worker is camera_stream
     assert manager.health(7)["viewer_count"] == 2
     assert manager.health(-1)["viewer_count"] == 2
+    assert capture_opened.wait(timeout=2)
     assert len(captures) == 1
 
     manager.release(-1)
@@ -112,3 +129,24 @@ def test_capture_manager_shares_the_same_webcam_source_across_camera_ids(monkeyp
     manager.release(7)
     assert manager.health(-1)["state"] == "OFFLINE"
     assert captures[0].release_count == 1
+
+
+def test_device_process_lock_excludes_a_second_capture_and_releases_cleanly(
+    monkeypatch,
+    tmp_path,
+):
+    monkeypatch.setattr(
+        "app.cameras.stream.tempfile.gettempdir",
+        lambda: str(tmp_path),
+    )
+    first = _DeviceProcessLock(0)
+    second = _DeviceProcessLock(0)
+
+    assert first.acquire()
+    try:
+        assert not second.acquire()
+    finally:
+        first.release()
+
+    assert second.acquire()
+    second.release()
