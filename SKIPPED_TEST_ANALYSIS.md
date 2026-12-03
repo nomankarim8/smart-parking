@@ -1,26 +1,35 @@
 # Skipped Test Analysis
 
-## Previous default run
+## Latest run
 
-The default run skipped:
+Command: `python -m pytest -q -rs` from `backend`.
+
+The suite reported **117 passed, 4 skipped**. All four skips are in
+`tests/test_mysql_concurrency.py` and have the same reason:
+
+> Set `MYSQL_TEST_DB_NAME` to a disposable database named
+> `smart_parking_test_*`.
+
+Skipped tests:
 
 1. `test_mysql_concurrent_same_vehicle_creates_at_most_one_active_session`
 2. `test_mysql_concurrent_distinct_vehicles_do_not_overallocate_same_slot`
+3. `test_mysql_failed_entry_rolls_back_vehicle_insert`
+4. `test_mysql_duplicate_exit_request_creates_one_payment`
 
-Both skips were caused by `MYSQL_TEST_DB_NAME` not being configured. The test
-module requires a disposable database beginning with `smart_parking_test_`.
+`MYSQL_TEST_DB_NAME` was unset in the latest run, so no MariaDB test database
+was accessed or modified. These tests are guarded at module level and were not
+deleted or disabled.
 
-## Resolution
+## Previous MariaDB verification
 
-- Created `smart_parking_test_acceptance`.
-- Set `MYSQL_TEST_DB_NAME=smart_parking_test_acceptance`.
-- Ran the MariaDB suite with the real XAMPP MariaDB server.
-- Both original tests passed.
-- An additional duplicate-exit MariaDB test was added and passed.
+The earlier acceptance pass recorded a successful run using
+`smart_parking_test_acceptance` against XAMPP MariaDB. That historical result
+does not replace the four skipped tests in the latest run; this session did
+not rerun MariaDB concurrency tests.
 
-With the integration database enabled, the complete backend run reported
-**78 passed, 0 skipped**.
+## Password-rotation TestClient
 
-The password-rotation tests did not hang in the latest run. The focused
-TestClient tests passed, and the password-change browser flow also completed
-successfully.
+The earlier focused tests and browser password-change flow did not reproduce
+the reported hang. The current backend suite also completed without hanging;
+the password-rotation TestClient tests were among the passing tests.

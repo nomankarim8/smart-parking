@@ -92,9 +92,9 @@ def start_laptop_webcam(
         raise HTTPException(422, "Select an ENTRY or EXIT mode with its matching camera.")
     if mode is not None:
         if user.role.role_name not in {"SUPER_ADMIN", "ADMIN", "OPERATOR"}:
-            raise HTTPException(403, "Insufficient permission for automatic parking mode.")
+            raise HTTPException(403, "Insufficient permission for webcam parking mode.")
         if camera_id is None:
-            raise HTTPException(422, "Automatic parking mode requires a configured gate camera.")
+            raise HTTPException(422, "ENTRY/EXIT mode requires a configured gate camera.")
         camera = db.get(Camera, camera_id)
         expected_role = CameraRole.ENTRY if mode == "ENTRY" else CameraRole.EXIT
         if not camera:
@@ -102,7 +102,7 @@ def start_laptop_webcam(
         if camera.camera_role != expected_role:
             raise HTTPException(422, f"Selected camera is not configured as an {mode} camera.")
         if camera.camera_type != CameraType.USB:
-            raise HTTPException(422, "Automatic parking mode only supports the configured laptop USB webcam.")
+            raise HTTPException(422, "Webcam parking mode only supports the configured laptop webcam.")
         try:
             source = validate_camera_source(
                 camera.camera_type,

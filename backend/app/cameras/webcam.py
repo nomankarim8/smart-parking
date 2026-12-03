@@ -327,7 +327,7 @@ class LaptopWebcamService:
             state = self._state
             camera_index = self._camera_index
             last_error = self._last_error
-            latest_result = self._latest_result
+            latest_result = deepcopy(self._latest_result)
             last_processed_at = self._last_processed_at
             thread_alive = self._thread is not None and self._thread.is_alive()
             annotated_frame_available = self._latest_annotated_frame is not None
@@ -336,7 +336,23 @@ class LaptopWebcamService:
             operation_mode = self._operation_mode
             operation_camera_id = self._operation_camera_id
             auto_action_enabled = settings.AUTO_ACTION_ENABLED
+            self._expire_pending_confirmations_locked()
             pending_confirmation_count = len(self._pending_confirmations)
+            pending_confirmations = [
+                {
+                    "candidate_id": candidate_id,
+                    "mode": candidate["mode"],
+                    "camera_id": candidate["camera_id"],
+                    "detection": deepcopy(candidate["detection"]),
+                    "vehicle_confidence": candidate["vehicle_confidence"],
+                    "expires_in_seconds": max(
+                        0.0,
+                        candidate["expires_at"] - time.monotonic(),
+                    ),
+                    "processing": candidate["processing"],
+                }
+                for candidate_id, candidate in self._pending_confirmations.items()
+            ]
         camera_health = self._capture_manager.health(_WEBCAM_CAPTURE_ID)
         return {
             "state": state,
@@ -354,6 +370,7 @@ class LaptopWebcamService:
             "operation_camera_id": operation_camera_id,
             "auto_action_enabled": auto_action_enabled,
             "pending_confirmation_count": pending_confirmation_count,
+            "pending_confirmations": pending_confirmations,
             "frame_skip": settings.WEBCAM_FRAME_SKIP,
             "recognition_cooldown_seconds": settings.WEBCAM_PLATE_RECOGNITION_COOLDOWN_SECONDS,
             "models": {
@@ -418,6 +435,8 @@ class LaptopWebcamService:
                     self._pending_confirmations.pop(candidate_id, None)
                 elif current is not None:
                     current["processing"] = False
+                    if outcome is not None:
+                        current["detection"]["parking_action"] = deepcopy(outcome)
                 if self._latest_result:
                     for plate in self._latest_result.get("plates", []):
                         if plate.get("candidate_id") == candidate_id and outcome is not None:

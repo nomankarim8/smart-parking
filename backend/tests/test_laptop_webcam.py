@@ -219,6 +219,10 @@ def test_manual_confirmation_uses_server_held_candidate_and_allows_invalid_plate
     )
 
     try:
+        pending = service.status()["pending_confirmations"]
+        assert len(pending) == 1
+        assert pending[0]["candidate_id"] == "server-candidate-123"
+        assert pending[0]["detection"]["raw_text"] == "untrusted client text"
         invalid = service.confirm_detection(
             "server-candidate-123",
             7,
@@ -245,6 +249,20 @@ def test_manual_confirmation_uses_server_held_candidate_and_allows_invalid_plate
                 "DHAKA METRO GA 12-3456",
             )
         assert exc_info.value.status_code == 404
+
+        service._remember_pending_confirmation(
+            "expired-candidate-456",
+            "ENTRY",
+            4,
+            {"raw_text": "expired result"},
+            0.91,
+        )
+        service._pending_confirmations["expired-candidate-456"]["expires_at"] = (
+            time.monotonic() - 1
+        )
+        expired_status = service.status()
+        assert expired_status["pending_confirmation_count"] == 0
+        assert expired_status["pending_confirmations"] == []
     finally:
         worker_release.set()
         worker.join(timeout=1)

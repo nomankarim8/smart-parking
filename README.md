@@ -27,23 +27,27 @@ A university-level full-stack CSE project bringing together parking operations, 
 
 ## Final acceptance status
 
-The current regression run passed 111 backend tests; the 4 MariaDB concurrency
-tests skipped because `MYSQL_TEST_DB_NAME` was not configured. Frontend lint,
-TypeScript checking, and production build passed. Camera transaction wiring
+The latest regression run passed 117 backend tests; 4 MariaDB concurrency tests
+skipped because `MYSQL_TEST_DB_NAME` was not configured. Frontend lint,
+TypeScript checking, and production build passed. Webcam transaction wiring
 was tested with synthetic ALPR results and an isolated SQLite database; this
 does not validate real plate recognition or MariaDB concurrency. Live login,
-payment-provider, hardware, and production deployment checks were not repeated.
+payment-provider, hardware, and production deployment checks are not claimed.
+The built-in webcam at index 0 was opened in observation-only mode; an
+annotated MJPEG frame was received and the camera was released on stop. That
+sample frame contained no vehicle detections and does not validate ALPR.
 
 See [FINAL_END_TO_END_TEST_REPORT.md](FINAL_END_TO_END_TEST_REPORT.md),
 [SKIPPED_TEST_ANALYSIS.md](SKIPPED_TEST_ANALYSIS.md), and
 [FINAL_RELEASE_READINESS.md](FINAL_RELEASE_READINESS.md).
 
-Physical cameras, trained model weights, OCR language data, merchant providers,
-SMS delivery, Docker runtime, and production HTTPS remain external verification
-items and are not claimed as passing. An authenticated, operator-controlled
-laptop webcam worker supports explicit ENTRY/EXIT transaction modes when
-verified vehicle and plate weights are installed. The current checkout has no
-verified plate checkpoint, so real camera-driven transactions remain blocked
+Additional cameras, a trained plate model, OCR runtime initialization,
+merchant providers, SMS delivery, Docker runtime, and production HTTPS remain
+external verification items and are not claimed as passing. An authenticated
+laptop-webcam worker supports ENTRY/EXIT detection;
+`AUTO_ACTION_ENABLED=false` keeps transaction creation behind explicit
+operator confirmation in CCTV Monitor. The current checkout has no verified
+plate checkpoint, so real ALPR and camera-driven transactions remain blocked
 and unverified. Charged exits still require the existing authorized payment
 confirmation before a slot is released.
 

@@ -30,6 +30,7 @@ type WebcamPlate = {
   raw_text: string;
   confidence: number;
   detection_confidence: number;
+  vehicle_confidence?: number;
   status: string;
   verification_required: boolean;
   parking_action?: {
@@ -60,6 +61,15 @@ type LaptopWebcamStatus = {
     vehicle_status: string;
     plate_status: string;
   };
+  pending_confirmations?: {
+    candidate_id: string;
+    mode: 'ENTRY'|'EXIT';
+    camera_id: number;
+    detection: WebcamPlate;
+    vehicle_confidence: number;
+    expires_in_seconds: number;
+    processing: boolean;
+  }[];
 };
 
 function LaptopWebcamMonitor(){
@@ -71,6 +81,23 @@ function LaptopWebcamMonitor(){
   const [confirming,setConfirming]=useState<string|null>(null);
   const [streamError,setStreamError]=useState('');
   const streamUrl=`${api.defaults.baseURL??''}/cameras/webcam/stream`;
+  const pendingPlates=(status?.pending_confirmations??[]).map(candidate=>({
+    ...candidate.detection,
+    candidate_id:candidate.candidate_id,
+    vehicle_confidence:candidate.vehicle_confidence,
+    parking_action:candidate.detection.parking_action??{
+      status:candidate.processing?'CONFIRMATION_IN_PROGRESS':'AWAITING_OPERATOR_CONFIRMATION',
+      detail:`Candidate expires in ${Math.ceil(candidate.expires_in_seconds)} seconds.`,
+      candidate_id:candidate.candidate_id,
+    },
+  }));
+  const pendingCandidateIds=new Set(pendingPlates.map(plate=>plate.candidate_id));
+  const completedOrObservedPlates=(status?.latest_result?.plates??[]).filter(plate=>{
+    if(!plate.candidate_id)return true;
+    if(pendingCandidateIds.has(plate.candidate_id))return false;
+    return !['AWAITING_OPERATOR_CONFIRMATION','INVALID_PLATE'].includes(plate.parking_action?.status||'');
+  });
+  const visiblePlates=[...pendingPlates,...completedOrObservedPlates];
 
   useEffect(()=>{
     let active=true;
@@ -132,14 +159,14 @@ function LaptopWebcamMonitor(){
         </div>
         {!status.auto_action_enabled&&<p className="rounded-lg border border-indigo-400/20 bg-indigo-400/5 p-3 text-xs text-indigo-200">Automatic actions are disabled. Review and confirm each action explicitly.</p>}
         {status.latest_result?.vehicles.map((vehicle,index)=><div key={`vehicle-${index}`} className="rounded-lg border border-slate-800 bg-slate-950/60 p-3 text-sm text-slate-200">Detected vehicle: <b>{vehicle.vehicle_type}</b> · confidence {vehicle.confidence.toFixed(3)}</div>)}
-        {status.latest_result?.plates.length?status.latest_result.plates.map((plate,index)=>{
+        {visiblePlates.length?visiblePlates.map((plate,index)=>{
           const candidateId=plate.candidate_id||plate.parking_action?.candidate_id;
           const confirmable=Boolean(candidateId&&['AWAITING_OPERATOR_CONFIRMATION','INVALID_PLATE'].includes(plate.parking_action?.status||''));
           const vehicle=typeof plate.vehicle_index==='number'?status.latest_result?.vehicles[plate.vehicle_index]:undefined;
           return <div key={`${candidateId||plate.normalized_plate}-${index}`} className="rounded-xl border border-slate-800 bg-slate-950/60 p-3">
             <div className="font-bold text-white">{plate.normalized_plate||plate.raw_text||'Plate text not recognized'}</div>
             {plate.raw_text&&plate.raw_text!==plate.normalized_plate&&<p className="mt-1 break-words text-xs text-slate-400">Raw OCR: {plate.raw_text}</p>}
-            <p className="mt-1 text-xs text-slate-400">Vehicle {vehicle?.vehicle_type||plate.vehicle_type||'unknown'} · Plate detection {plate.detection_confidence.toFixed(3)} · OCR {plate.confidence.toFixed(3)}</p>
+            <p className="mt-1 text-xs text-slate-400">Vehicle {vehicle?.vehicle_type||plate.vehicle_type||'unknown'}{typeof plate.vehicle_confidence==='number'?` (${plate.vehicle_confidence.toFixed(3)})`:''} · Plate detection {plate.detection_confidence.toFixed(3)} · OCR {plate.confidence.toFixed(3)}</p>
             <p className={`mt-1 text-xs font-bold ${plate.verification_required?'text-amber-300':'text-emerald-300'}`}>{plate.verification_required?'MANUAL VERIFICATION REQUIRED':plate.status} · Action {plate.parking_action?.status||'DETECTION ONLY'}</p>
             {plate.parking_action?.detail&&<p className="mt-1 text-xs text-slate-400">{plate.parking_action.detail}</p>}
             {confirmable&&candidateId&&canConfirm&&<div className="mt-3 flex flex-wrap gap-2">
