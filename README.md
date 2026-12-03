@@ -549,6 +549,18 @@ See [`docs/ALPR_MODEL_SETUP.md`](docs/ALPR_MODEL_SETUP.md),
 [`docs/ALPR_BANGLA_ENGLISH_GUIDE.md`](docs/ALPR_BANGLA_ENGLISH_GUIDE.md),
 [`docs/AI_TRAINING_GUIDE.md`](docs/AI_TRAINING_GUIDE.md), and
 [`docs/FINAL_AI_ACCEPTANCE_REPORT.md`](docs/FINAL_AI_ACCEPTANCE_REPORT.md).
+For current runtime diagnostics, the laptop webcam procedure, and dedicated
+vehicle/plate model training steps, see
+[`docs/AI_MODEL_SETUP.md`](docs/AI_MODEL_SETUP.md),
+[`docs/BANGLA_ENGLISH_OCR_GUIDE.md`](docs/BANGLA_ENGLISH_OCR_GUIDE.md),
+[`docs/YOLO_VEHICLE_TRAINING.md`](docs/YOLO_VEHICLE_TRAINING.md),
+[`docs/BANGLADESH_PLATE_MODEL_TRAINING.md`](docs/BANGLADESH_PLATE_MODEL_TRAINING.md),
+[`docs/LAPTOP_WEBCAM_SETUP.md`](docs/LAPTOP_WEBCAM_SETUP.md), and
+[`docs/AUTOMATIC_ENTRY_EXIT.md`](docs/AUTOMATIC_ENTRY_EXIT.md).
+Final verification and release limits are recorded in
+[`docs/FINAL_END_TO_END_TEST_REPORT.md`](docs/FINAL_END_TO_END_TEST_REPORT.md),
+[`docs/SKIPPED_TEST_ANALYSIS.md`](docs/SKIPPED_TEST_ANALYSIS.md), and
+[`docs/FINAL_RELEASE_READINESS.md`](docs/FINAL_RELEASE_READINESS.md).
 
 ---
 
@@ -849,6 +861,9 @@ Detailed reports are in `docs/BUG_FIX_REPORT.md`, `docs/PAGINATION_GUIDE.md`, `d
 | [`docs/AUTOMATIC_ENTRY_EXIT_GUIDE.md`](docs/AUTOMATIC_ENTRY_EXIT_GUIDE.md) | Current automation boundary and required validation |
 | [`docs/AI_TRAINING_GUIDE.md`](docs/AI_TRAINING_GUIDE.md) | Dataset structure, training and evaluation workflow |
 | [`docs/FINAL_AI_ACCEPTANCE_REPORT.md`](docs/FINAL_AI_ACCEPTANCE_REPORT.md) | Evidence-based AI readiness status |
+| [`docs/FINAL_END_TO_END_TEST_REPORT.md`](docs/FINAL_END_TO_END_TEST_REPORT.md) | Final functional test outcomes and gaps |
+| [`docs/SKIPPED_TEST_ANALYSIS.md`](docs/SKIPPED_TEST_ANALYSIS.md) | Skip reasons and MariaDB concurrency results |
+| [`docs/FINAL_RELEASE_READINESS.md`](docs/FINAL_RELEASE_READINESS.md) | Release decision and remaining gates |
 | [`docs/ADMIN_ACCOUNT_SETUP.md`](docs/ADMIN_ACCOUNT_SETUP.md) | Secure local administrator bootstrap and reset |
 | [`docs/ADMIN_PASSWORD_ROTATION.md`](docs/ADMIN_PASSWORD_ROTATION.md) | First-login rotation and token invalidation |
 | [`docs/BANGLA_ENGLISH_ALPR_SETUP.md`](docs/BANGLA_ENGLISH_ALPR_SETUP.md) | Bengali/English OCR setup |

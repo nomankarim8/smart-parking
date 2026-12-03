@@ -16,6 +16,7 @@ from app.core.database import Base, get_db
 from app.core.config import settings
 from app.models.all_models import ActivityLog, Camera, CameraRole, CameraStatus, CameraType, Role, User
 from app.services.camera_sources import decrypt_camera_source
+from app.services.alpr import ALPRService
 
 
 def make_camera_client():
@@ -326,8 +327,11 @@ def test_stream_requires_camera_scoped_short_lived_ticket(monkeypatch):
     engine.dispose()
 
 
-def test_alpr_status_reports_missing_models_without_claiming_detection():
+def test_alpr_status_reports_missing_models_without_claiming_detection(monkeypatch, tmp_path):
     engine, _session_factory, client = make_camera_client()
+    monkeypatch.setattr(settings, "PLATE_MODEL_PATH", str(tmp_path / "missing-plate.pt"))
+    monkeypatch.setattr(settings, "VEHICLE_MODEL_PATH", str(tmp_path / "missing-vehicle.pt"))
+    monkeypatch.setattr(alpr, "alpr_service", ALPRService())
 
     with client:
         response = client.get("/alpr/status")
@@ -336,5 +340,22 @@ def test_alpr_status_reports_missing_models_without_claiming_detection():
         assert status["vehicle_detection"] is False
         assert status["plate_detector"]["status"] in {"MISSING", "LOAD_ERROR"}
         assert status["automatic_plate_localization"] is False
+        assert status["plate_detector"]["readiness"] == "MODEL_MISSING"
+        assert status["vehicle_detector"]["readiness"] == "MODEL_MISSING"
+        assert status["real_footage_status"] == "REAL_FOOTAGE_NOT_TESTED"
+
+    engine.dispose()
+
+
+def test_camera_health_reports_idle_capture_without_opening_source():
+    engine, _session_factory, client = make_camera_client()
+    camera_id = seed_camera(_session_factory)
+
+    with client:
+        response = client.get(f"/cameras/{camera_id}/health")
+        assert response.status_code == 200
+        assert response.json()["state"] == "OFFLINE"
+        assert response.json()["camera_role"] == "ENTRY"
+        assert response.json()["viewer_count"] == 0
 
     engine.dispose()

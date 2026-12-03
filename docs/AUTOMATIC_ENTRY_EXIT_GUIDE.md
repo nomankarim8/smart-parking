@@ -19,10 +19,11 @@
 
 There is no continuously running server-side vehicle tracker, entry/exit
 trigger-zone processor, frame-vote persistence, automatic parking entry
-worker, or automatic exit worker. The current environment has no vehicle or
-plate detector weights, no Tesseract installation, and no physical camera
-verification. Therefore camera-driven automatic entry/exit must not be
-presented as operational.
+worker, or automatic exit worker. An official generic COCO vehicle model is
+available, but no dedicated plate detector or labeled plate evaluation set
+is present. The laptop webcam was opened for generic YOLO inference, but
+vehicle/plate footage and ALPR were not verified. Therefore camera-driven
+automatic entry/exit must not be presented as operational.
 
 ## Safe completion checklist
 

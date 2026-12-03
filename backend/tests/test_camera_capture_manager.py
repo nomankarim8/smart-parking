@@ -1,0 +1,88 @@
+import threading
+import time
+
+import numpy as np
+
+from app.cameras.stream import SharedCameraCaptureManager
+
+
+class FakeCapture:
+    def __init__(self, fail_reads=False):
+        self.fail_reads = fail_reads
+        self.release_count = 0
+
+    def isOpened(self):
+        return True
+
+    def read(self):
+        if self.fail_reads:
+            return False, None
+        return True, np.zeros((8, 8, 3), dtype=np.uint8)
+
+    def set(self, *_args):
+        return True
+
+    def release(self):
+        self.release_count += 1
+
+
+def test_capture_manager_shares_capture_and_releases_after_last_viewer(monkeypatch):
+    manager = SharedCameraCaptureManager()
+    captures = []
+
+    def open_capture(*_args):
+        capture = FakeCapture()
+        captures.append(capture)
+        return capture
+
+    monkeypatch.setattr("app.cameras.stream.platform.system", lambda: "Linux")
+    monkeypatch.setattr("app.cameras.stream.cv2.VideoCapture", open_capture)
+
+    first = manager.acquire(41, 0)
+    second = manager.acquire(41, 0)
+
+    assert first is second
+    assert manager.health(41)["viewer_count"] == 2
+    deadline = time.monotonic() + 2
+    while first.latest_frame is None and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert first.latest_frame is not None
+
+    manager.release(41)
+    assert manager.health(41)["viewer_count"] == 1
+    manager.release(41)
+
+    assert manager.health(41)["state"] == "OFFLINE"
+    assert not first.thread.is_alive()
+    assert len(captures) == 1
+    assert captures[0].release_count == 1
+
+
+def test_capture_manager_reconnects_after_camera_read_failure(monkeypatch):
+    manager = SharedCameraCaptureManager()
+    opened = []
+    second_capture_ready = threading.Event()
+
+    def open_capture(*_args):
+        capture = FakeCapture(fail_reads=not opened)
+        opened.append(capture)
+        if len(opened) > 1:
+            second_capture_ready.set()
+        return capture
+
+    monkeypatch.setattr("app.cameras.stream.platform.system", lambda: "Linux")
+    monkeypatch.setattr("app.cameras.stream.cv2.VideoCapture", open_capture)
+
+    session = manager.acquire(42, 0)
+    try:
+        assert second_capture_ready.wait(timeout=3)
+        deadline = time.monotonic() + 2
+        while manager.health(42)["state"] != "ONLINE" and time.monotonic() < deadline:
+            time.sleep(0.01)
+        health = manager.health(42)
+        assert health["state"] == "ONLINE"
+        assert health["reconnection_count"] >= 1
+        assert opened[0].release_count == 1
+    finally:
+        manager.close_all()
+    assert not session.thread.is_alive()

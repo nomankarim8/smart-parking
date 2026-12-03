@@ -384,14 +384,14 @@ def test_exit_keeps_slot_until_cash_payment_is_confirmed():
     engine.dispose()
 
 
-def test_entry_uses_configured_alpr_threshold(monkeypatch):
+def test_entry_uses_configured_ocr_threshold(monkeypatch):
     from app.api.v1.endpoints import parking
 
     engine, session_factory, client = make_client()
     with session_factory() as db:
         seed_staff(db)
         db.commit()
-    monkeypatch.setattr(parking.settings, "ALPR_CONFIDENCE_THRESHOLD", 0.90)
+    monkeypatch.setattr(parking.settings, "OCR_CONFIDENCE_THRESHOLD", 0.90)
 
     with client:
         response = client.post(

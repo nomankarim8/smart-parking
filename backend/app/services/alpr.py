@@ -2,6 +2,7 @@ from io import BytesIO
 from importlib.util import find_spec
 from pathlib import Path
 from importlib.metadata import PackageNotFoundError, version
+import threading
  
 import cv2
 import numpy as np
@@ -9,6 +10,20 @@ from PIL import Image
 
 from app.core.config import settings
 from app.services.plate import parse_plate
+
+VEHICLE_CLASSES = {
+    "car": "CAR",
+    "motorcycle": "MOTORCYCLE",
+    "motorbike": "MOTORCYCLE",
+    "bus": "BUS",
+    "truck": "TRUCK",
+}
+PLATE_CLASS_NAMES = {
+    "plate",
+    "license plate",
+    "licence plate",
+    "number plate",
+}
 
 
 class ALPRService:
@@ -27,25 +42,27 @@ class ALPRService:
         self._detector_error: str | None = None
         self._vehicle_detector_error: str | None = None
         self._inference_error: str | None = None
+        self._ocr_init_lock = threading.Lock()
+        self._ocr_read_lock = threading.Lock()
+        self._model_inference_lock = threading.RLock()
         self.detector_name = "Manual verification"
 
-        model_path = Path(settings.PLATE_MODEL_PATH)
-        if model_path.exists():
+        self.plate_model_path = self._resolve_model_path(settings.PLATE_MODEL_PATH)
+        if self.plate_model_path.is_file():
             try:
-                from ultralytics import YOLO
-                self.detector = YOLO(str(model_path))
+                self.detector = self._load_detector(self.plate_model_path, "plate")
                 self.detector_name = "YOLO"
             except Exception as exc:
                 self.detector = None
-                self._detector_error = type(exc).__name__
-        vehicle_model_path = Path(settings.VEHICLE_MODEL_PATH)
-        if vehicle_model_path.is_file():
+                self._detector_error = self._format_error(exc)
+                self.detector_name = "Plate detector unavailable"
+        self.vehicle_model_path = self._resolve_model_path(settings.VEHICLE_MODEL_PATH)
+        if self.vehicle_model_path.is_file():
             try:
-                from ultralytics import YOLO
-                self.vehicle_detector = YOLO(str(vehicle_model_path))
+                self.vehicle_detector = self._load_detector(self.vehicle_model_path, "vehicle")
             except Exception as exc:
                 self.vehicle_detector = None
-                self._vehicle_detector_error = type(exc).__name__
+                self._vehicle_detector_error = self._format_error(exc)
 
         try:
             import pytesseract
@@ -55,14 +72,78 @@ class ALPRService:
                 self._tesseract_languages = pytesseract.get_languages(config="")
         except Exception as exc:
             self._tesseract_available = False
-            self._tesseract_error = type(exc).__name__
+            self._tesseract_error = self._format_error(exc)
+
+    @staticmethod
+    def _format_error(exc: Exception) -> str:
+        detail = str(exc).strip()
+        return f"{type(exc).__name__}: {detail[:240]}" if detail else type(exc).__name__
+
+    @staticmethod
+    def _resolve_model_path(configured_path: str) -> Path:
+        path = Path(configured_path).expanduser()
+        if path.is_absolute():
+            return path
+        backend_root = Path(__file__).resolve().parents[2]
+        project_root = backend_root.parent
+        candidates = (
+            Path.cwd() / path,
+            backend_root / path,
+            project_root / path,
+        )
+        for candidate in candidates:
+            if candidate.is_file():
+                return candidate.resolve()
+        return (Path.cwd() / path).resolve()
+
+    @staticmethod
+    def _model_class_names(model) -> dict[int, str]:
+        names = getattr(model, "names", None)
+        if isinstance(names, dict):
+            return {int(class_id): str(name).strip() for class_id, name in names.items()}
+        if isinstance(names, (list, tuple)):
+            return {class_id: str(name).strip() for class_id, name in enumerate(names)}
+        return {}
+
+    @classmethod
+    def _load_detector(cls, path: Path, expected_kind: str):
+        from ultralytics import YOLO
+
+        model = YOLO(str(path))
+        if getattr(model, "task", None) not in (None, "detect"):
+            raise ValueError(f"{expected_kind} weights must be an object-detection model.")
+        names = cls._model_class_names(model)
+        normalized_names = {name.casefold().replace("_", " ") for name in names.values()}
+        if expected_kind == "vehicle" and not normalized_names.intersection(VEHICLE_CLASSES):
+            raise ValueError("Vehicle weights contain none of the supported vehicle classes.")
+        if expected_kind == "plate" and not normalized_names.intersection(PLATE_CLASS_NAMES):
+            raise ValueError("Plate weights contain no recognized license-plate class.")
+        return model
 
     def status(self) -> dict:
-        plate_model_exists = Path(settings.PLATE_MODEL_PATH).is_file()
+        plate_model_exists = self.plate_model_path.is_file()
+        vehicle_model_exists = self.vehicle_model_path.is_file()
         try:
             easyocr_installed = find_spec("easyocr") is not None
         except (ImportError, ValueError):
             easyocr_installed = False
+
+        easyocr_languages: dict[str, str] = {}
+        if easyocr_installed:
+            try:
+                from easyocr.config import all_lang_list
+                easyocr_languages = {
+                    language: "LANGUAGE_AVAILABLE" if language in all_lang_list else "LANGUAGE_MISSING"
+                    for language in settings.OCR_LANGUAGES
+                }
+            except Exception:
+                easyocr_languages = {
+                    language: "LANGUAGE_MISSING" for language in settings.OCR_LANGUAGES
+                }
+        else:
+            easyocr_languages = {
+                language: "LANGUAGE_MISSING" for language in settings.OCR_LANGUAGES
+            }
 
         if self.detector is not None:
             detector_status = "READY"
@@ -70,6 +151,13 @@ class ALPRService:
             detector_status = "LOAD_ERROR"
         else:
             detector_status = "MISSING"
+
+        if self.reader is not None:
+            ocr_readiness = "OCR_READY"
+        elif any(value == "LANGUAGE_MISSING" for value in easyocr_languages.values()):
+            ocr_readiness = "LANGUAGE_MISSING"
+        else:
+            ocr_readiness = "OCR_NOT_INITIALIZED"
 
         easyocr_status = (
             "READY" if self.reader is not None
@@ -82,33 +170,93 @@ class ALPRService:
             ultralytics_version = version("ultralytics")
         except PackageNotFoundError:
             ultralytics_version = None
-        plate_model_path = Path(settings.PLATE_MODEL_PATH)
-        vehicle_model_path = Path(settings.VEHICLE_MODEL_PATH)
+        try:
+            easyocr_version = version("easyocr")
+        except PackageNotFoundError:
+            easyocr_version = None
+        try:
+            torch_version = version("torch")
+        except PackageNotFoundError:
+            torch_version = None
+        try:
+            torchvision_version = version("torchvision")
+        except PackageNotFoundError:
+            torchvision_version = None
+        try:
+            pytesseract_version = version("pytesseract")
+        except PackageNotFoundError:
+            pytesseract_version = None
         cuda_available = self._cuda_available()
         inference_device = self._inference_device(cuda_available)
+        tesseract_languages_ready = (
+            self._tesseract_available
+            and "eng" in self._tesseract_languages
+            and (not settings.BENGALI_OCR_ENABLED or "ben" in self._tesseract_languages)
+        )
         return {
+            "packages": {
+                "ultralytics": {
+                    "status": "PACKAGE_INSTALLED" if ultralytics_version else "PACKAGE_MISSING",
+                    "version": ultralytics_version,
+                },
+                "easyocr": {
+                    "status": "PACKAGE_INSTALLED" if easyocr_installed else "PACKAGE_MISSING",
+                    "version": easyocr_version,
+                },
+                "torch": {
+                    "status": "PACKAGE_INSTALLED" if torch_version else "PACKAGE_MISSING",
+                    "version": torch_version,
+                },
+                "torchvision": {
+                    "status": "PACKAGE_INSTALLED" if torchvision_version else "PACKAGE_MISSING",
+                    "version": torchvision_version,
+                },
+                "opencv": {
+                    "status": "PACKAGE_INSTALLED",
+                    "version": cv2.__version__,
+                },
+                "pytesseract": {
+                    "status": "PACKAGE_INSTALLED" if pytesseract_version else "PACKAGE_MISSING",
+                    "version": pytesseract_version,
+                },
+            },
             "plate_detector": {
                 "status": detector_status,
-                "readiness": "MODEL_READY" if self.detector is not None else "MODEL_MISSING" if not plate_model_exists else "LOAD_ERROR",
+                "readiness": (
+                    "MODEL_LOADED" if self.detector is not None
+                    else "MODEL_LOAD_FAILED" if self._detector_error
+                    else "MODEL_MISSING"
+                ),
                 "configured": plate_model_exists,
-                "path": str(plate_model_path),
-                "format": plate_model_path.suffix.lower() or None,
+                "path": str(self.plate_model_path),
+                "format": self.plate_model_path.suffix.lower() or None,
                 "version": ultralytics_version,
+                "task": getattr(self.detector, "task", None),
+                "classes": list(self._model_class_names(self.detector).values()) if self.detector else [],
                 "error_type": self._detector_error,
                 "inference_error_type": self._inference_error,
             },
             "vehicle_detector": {
                 "status": "READY" if self.vehicle_detector is not None else "LOAD_ERROR" if self._vehicle_detector_error else "MODEL_MISSING",
-                "configured": vehicle_model_path.is_file(),
-                "path": str(vehicle_model_path),
+                "readiness": (
+                    "MODEL_LOADED" if self.vehicle_detector is not None
+                    else "MODEL_LOAD_FAILED" if self._vehicle_detector_error
+                    else "MODEL_MISSING"
+                ),
+                "configured": vehicle_model_exists,
+                "path": str(self.vehicle_model_path),
                 "loaded": self.vehicle_detector is not None,
+                "task": getattr(self.vehicle_detector, "task", None),
+                "classes": list(self._model_class_names(self.vehicle_detector).values()) if self.vehicle_detector else [],
                 "error_type": self._vehicle_detector_error,
                 "inference_error_type": self._inference_error,
             },
             "ocr": {
+                "readiness": ocr_readiness,
                 "easyocr": {
                     "status": easyocr_status,
                     "languages": list(settings.OCR_LANGUAGES),
+                    "language_status": easyocr_languages,
                     "device": self._easyocr_device,
                     "error_type": self._easyocr_error,
                 },
@@ -119,6 +267,11 @@ class ALPRService:
                     "languages_available": self._tesseract_languages,
                     "bengali_ready": "ben" in self._tesseract_languages,
                     "english_ready": "eng" in self._tesseract_languages,
+                    "readiness": (
+                        "OCR_READY" if tesseract_languages_ready
+                        else "LANGUAGE_MISSING" if self._tesseract_available
+                        else "OCR_NOT_INITIALIZED"
+                    ),
                     "error_type": self._tesseract_error,
                 },
             },
@@ -133,7 +286,7 @@ class ALPRService:
             },
             "automatic_plate_localization": self.detector is not None,
             "vehicle_detection": self.vehicle_detector is not None,
-            "real_footage_verified": False,
+            "real_footage_status": "REAL_FOOTAGE_NOT_TESTED",
         }
 
     def _decode(self, data: bytes) -> np.ndarray:
@@ -154,37 +307,45 @@ class ALPRService:
             cuda_available = self._cuda_available()
         return settings.AI_DEVICE if cuda_available else "cpu"
  
-    def _ensure_easyocr(self):
-        if self._ocr_attempted or not settings.OCR_ENABLED:
+    def initialize_ocr(self) -> None:
+        self._ensure_easyocr()
+
+    def _ensure_easyocr(self) -> None:
+        if not settings.OCR_ENABLED:
             return
-        self._ocr_attempted = True
-        try:
-            import easyocr
-            cuda_available = self._cuda_available()
-            use_gpu = settings.AI_DEVICE.lower() != "cpu" and cuda_available
-            self._easyocr_device = self._inference_device(cuda_available)
-            self.reader = easyocr.Reader(
-                list(settings.OCR_LANGUAGES),
-                gpu=use_gpu,
-                verbose=False,
-            )
-        except Exception as exc:
-            self.reader = None
-            self._easyocr_error = type(exc).__name__
+        with self._ocr_init_lock:
+            if self._ocr_attempted:
+                return
+            self._ocr_attempted = True
+            try:
+                import easyocr
+                cuda_available = self._cuda_available()
+                use_gpu = settings.AI_DEVICE.lower() != "cpu" and cuda_available
+                self._easyocr_device = self._inference_device(cuda_available)
+                self.reader = easyocr.Reader(
+                    list(settings.OCR_LANGUAGES),
+                    gpu=use_gpu,
+                    verbose=False,
+                )
+                self._easyocr_error = None
+            except Exception as exc:
+                self.reader = None
+                self._easyocr_error = self._format_error(exc)
 
     def _detect_plate(self, image: np.ndarray):
         if self.detector is None:
-            return image, None
+            return image, None, None
         try:
-            result = self.detector.predict(
-                source=image,
-                conf=settings.ALPR_CONFIDENCE_THRESHOLD,
-                imgsz=settings.ALPR_IMAGE_SIZE,
-                device=self._inference_device(),
-                verbose=False,
-            )[0]
+            with self._model_inference_lock:
+                result = self.detector.predict(
+                    source=image,
+                    conf=settings.ALPR_CONFIDENCE_THRESHOLD,
+                    imgsz=settings.ALPR_IMAGE_SIZE,
+                    device=self._inference_device(),
+                    verbose=False,
+                )[0]
             if len(result.boxes) == 0:
-                return image, None 
+                return image, None, None
             
             confs = result.boxes.conf.cpu().numpy()
             idx = int(np.argmax(confs))
@@ -192,10 +353,10 @@ class ALPRService:
             h, w = image.shape[:2]
             x1, y1 = max(0, min(x1, w - 1)), max(0, min(y1, h - 1))
             x2, y2 = max(x1 + 1, min(x2, w)), max(y1 + 1, min(y2, h))
-            return image[y1:y2, x1:x2], [x1, y1, x2, y2]
+            return image[y1:y2, x1:x2], [x1, y1, x2, y2], round(float(confs[idx]), 4)
         except Exception as exc:
-            self._inference_error = type(exc).__name__
-            return image, None
+            self._inference_error = self._format_error(exc)
+            return image, None, None
 
     def _preprocess_variants(self, image: np.ndarray):
         gray = cv2.cvtColor(image, cv2.COLOR_RGB2GRAY)
@@ -209,25 +370,39 @@ class ALPRService:
     def detect_vehicles(self, data: bytes) -> list[dict]:
         if self.vehicle_detector is None:
             return []
-        image = self._decode(data)
         try:
-            result = self.vehicle_detector.predict(
-                source=image,
-                conf=settings.ALPR_CONFIDENCE_THRESHOLD,
-                imgsz=settings.ALPR_IMAGE_SIZE,
-                device=self._inference_device(),
-                verbose=False,
-            )[0]
+            image = self._decode(data)
+            with self._model_inference_lock:
+                result = self.vehicle_detector.predict(
+                    source=image,
+                    conf=settings.ALPR_CONFIDENCE_THRESHOLD,
+                    imgsz=settings.ALPR_IMAGE_SIZE,
+                    device=self._inference_device(),
+                    verbose=False,
+                )[0]
             detections = []
-            for box, confidence in zip(result.boxes.xyxy.cpu().numpy(), result.boxes.conf.cpu().numpy()):
+            names = self._model_class_names(result)
+            class_ids = result.boxes.cls.cpu().numpy().astype(int)
+            for box, confidence, class_id in zip(
+                result.boxes.xyxy.cpu().numpy(),
+                result.boxes.conf.cpu().numpy(),
+                class_ids,
+            ):
+                class_name = names.get(int(class_id), "").strip()
+                vehicle_type = VEHICLE_CLASSES.get(class_name.casefold())
+                if vehicle_type is None:
+                    continue
                 x1, y1, x2, y2 = box.astype(int).tolist()
                 detections.append({
                     "box": [x1, y1, x2, y2],
                     "confidence": round(float(confidence), 4),
+                    "class_id": int(class_id),
+                    "class_name": class_name,
+                    "vehicle_type": vehicle_type,
                 })
             return detections
         except Exception as exc:
-            self._inference_error = type(exc).__name__
+            self._inference_error = self._format_error(exc)
             return []
 
     def _easy_candidates(self, image: np.ndarray):
@@ -237,7 +412,8 @@ class ALPRService:
         candidates = []
         for variant_name, variant in self._preprocess_variants(image):
             try:
-                results = self.reader.readtext(variant, detail=1, paragraph=False)
+                with self._ocr_read_lock:
+                    results = self.reader.readtext(variant, detail=1, paragraph=False)
                 texts, confs = [], []
                 for item in results:
                     if len(item) >= 3 and str(item[1]).strip():
@@ -255,7 +431,7 @@ class ALPRService:
                         "variant": variant_name,
                     })
             except Exception as exc:
-                self._easyocr_error = type(exc).__name__
+                self._inference_error = self._format_error(exc)
                 continue
         return candidates
 
@@ -283,7 +459,14 @@ class ALPRService:
         for variant_name, variant in self._preprocess_variants(image):
             for lang in (["ben"] if settings.BENGALI_OCR_ENABLED else []) + ["eng"]:
                 try:
-                    data = pytesseract.image_to_data(variant, lang=lang, config="--psm 7", output_type=Output.DICT)
+                    if lang not in self._tesseract_languages:
+                        continue
+                    data = pytesseract.image_to_data(
+                        variant,
+                        lang=lang,
+                        config="--psm 7",
+                        output_type=Output.DICT,
+                    )
                     texts, scores = [], []
                     for i, text in enumerate(data["text"]):
                         text = text.strip()
@@ -307,18 +490,20 @@ class ALPRService:
                             "variant": variant_name,
                         })
                 except Exception as exc:
-                    self._tesseract_error = type(exc).__name__
+                    self._tesseract_error = self._format_error(exc)
                     continue
         return candidates
 
     def recognize(self, data: bytes) -> dict:
         image = self._decode(data)
-        crop, plate_box = self._detect_plate(image)
+        crop, plate_box, detection_confidence = self._detect_plate(image)
         candidates = self._easy_candidates(crop) + self._tesseract_candidates(crop)
         if not candidates:
             return {
                 "input_image_url": None, "license_plate": "", "normalized_plate": "", "raw_text": "",
+                "original_plate": "",
                 "confidence": 0.0, "status": "MANUAL_REQUIRED", "verification_required": True,
+                "detection_confidence": detection_confidence,
                 "detector": self.detector_name, "plate_box": plate_box, "region_name": "", "class_bn": "",
                 "class_code": "", "series_number": "", "vehicle_number": "", "vehicle_category": None,
                 "suggested_category_id": None, "ocr_language": None, "ocr_engine": None,
@@ -333,11 +518,18 @@ class ALPRService:
         _, candidate, parsed = max(ranked, key=lambda x: x[0])
 
         confidence = candidate["confidence"]
-        verification_required = confidence < settings.OCR_CONFIDENCE_THRESHOLD or not parsed["valid"]
+        verification_required = (
+            confidence < settings.OCR_CONFIDENCE_THRESHOLD
+            or not parsed["valid"]
+            or self.detector is None
+            or plate_box is None
+        )
         return {
             "input_image_url": None,
             "license_plate": parsed["normalized_plate"], "normalized_plate": parsed["normalized_plate"],
-            "raw_text": candidate["text"], "confidence": round(confidence, 4),
+            "raw_text": candidate["text"], "original_plate": candidate["text"],
+            "confidence": round(confidence, 4),
+            "detection_confidence": detection_confidence,
             "status": "MANUAL_REQUIRED" if verification_required else "AUTO_ACCEPTED",
             "verification_required": verification_required,
             "detector": f"{self.detector_name} + {candidate['engine']}", "plate_box": plate_box,

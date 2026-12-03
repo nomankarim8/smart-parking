@@ -42,12 +42,14 @@ automatic entry/exit worker.
 ## Health and cleanup
 
 The shared capture manager is process-local and shares frames among active
-viewers. A camera's connection status and stream errors should be checked in
-Camera Management/Monitor. Stop viewing streams when finished so the shared
-manager can release resources. Restart only the camera service when a capture
-remains unhealthy; do not remove or overwrite user-uploaded media.
+viewers. `/api/v1/cameras/{camera_id}/health` reports the current shared
+capture without opening a new device. Stop viewing streams when finished so
+the manager can release resources. It retries after a failed frame read.
 
-No physical camera was available in the recorded test environment. Use the
-demo clip for software-path checks only, and label results as simulated.
+The laptop webcam at source `0` was opened for a YOLO CPU inference run. The
+run did not display a preview because the backend uses headless OpenCV; its
+observed frame labels were people, not vehicles or plates. This is not a
+vehicle or ALPR accuracy test. Use the demo clip for software-path checks
+only, and label those results as simulated.
 See [`CAMERA_AND_ALPR_WORKFLOW.md`](./CAMERA_AND_ALPR_WORKFLOW.md) and
 [`AUTOMATIC_ENTRY_EXIT_GUIDE.md`](./AUTOMATIC_ENTRY_EXIT_GUIDE.md).

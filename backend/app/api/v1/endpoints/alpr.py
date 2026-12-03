@@ -4,6 +4,7 @@ import re
 from uuid import uuid4
 from fastapi import APIRouter,UploadFile,File,Depends,HTTPException,Query
 from fastapi.responses import FileResponse
+from starlette.concurrency import run_in_threadpool
 from PIL import Image, UnidentifiedImageError
 from app.services.alpr import alpr_service
 from app.schemas.models import ALPRResponse
@@ -36,7 +37,7 @@ async def detect(file:UploadFile=File(...),persist:bool=Query(default=True),db:S
             image.verify()
         if image_format not in IMAGE_SUFFIXES:
             raise HTTPException(400,"Unsupported image format")
-        result=alpr_service.recognize(data)
+        result=await run_in_threadpool(alpr_service.recognize,data)
     except HTTPException:
         raise
     except (UnidentifiedImageError, OSError, Image.DecompressionBombError) as exc:
@@ -80,7 +81,11 @@ def alpr_status(_=Depends(current_user)):
     return alpr_service.status()
 
 @router.post("/vehicles")
-async def detect_vehicles(file: UploadFile = File(...), _=Depends(current_user)):
+async def detect_vehicles(
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+    _=Depends(current_user),
+):
     if file.content_type not in {"image/jpeg","image/png","image/webp","image/bmp"}:
         await file.close()
         raise HTTPException(400,"Please upload an image file")
@@ -89,7 +94,13 @@ async def detect_vehicles(file: UploadFile = File(...), _=Depends(current_user))
     if len(data) > 10*1024*1024:
         raise HTTPException(413,"Image is too large")
     try:
-        detections = alpr_service.detect_vehicles(data)
+        detections = await run_in_threadpool(alpr_service.detect_vehicles,data)
     except Exception as exc:
         raise HTTPException(422,"Vehicle detection could not process the image") from exc
+    categories = {
+        category.category_name.strip().casefold(): category.category_id
+        for category in db.query(VehicleCategory).all()
+    }
+    for detection in detections:
+        detection["category_id"] = categories.get(detection["vehicle_type"].casefold())
     return {"detections": detections, "model_ready": alpr_service.vehicle_detector is not None}

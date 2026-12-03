@@ -34,7 +34,7 @@ def entry(payload:EntryIn,db:Session=Depends(get_db),user=Depends(require_roles(
     source_text = payload.raw_ocr_text or payload.license_plate
     parsed = parse_plate(source_text)
     if payload.ocr_confidence is not None and (
-        payload.ocr_confidence < settings.ALPR_CONFIDENCE_THRESHOLD or not parsed.get("valid")
+        payload.ocr_confidence < settings.OCR_CONFIDENCE_THRESHOLD or not parsed.get("valid")
     ):
         raise HTTPException(
             409,

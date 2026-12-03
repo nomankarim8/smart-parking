@@ -92,7 +92,9 @@ class ALPRResponse(BaseModel):
     license_plate: str
     normalized_plate: str
     raw_text: str
+    original_plate: str = ""
     confidence: float
+    detection_confidence: float | None = None
     status: str
     verification_required: bool
     detector: str

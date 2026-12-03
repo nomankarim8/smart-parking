@@ -6,6 +6,11 @@ import api from '../services/api';
 type CameraRole = 'ENTRY' | 'EXIT' | 'PARKING_ZONE';
 type CameraType = 'USB' | 'IP' | 'RTSP' | 'UPLOAD' | 'DEMO';
 type CameraStatus = 'ONLINE' | 'OFFLINE' | 'UNKNOWN';
+type AIReadiness = {
+  plate_detector: { readiness: string };
+  vehicle_detector: { readiness: string };
+  ocr: { readiness: string };
+};
 
 type CameraItem = {
   camera_id: number;
@@ -62,6 +67,7 @@ export default function Cameras() {
   const [videoCameraId, setVideoCameraId] = useState('');
   const [videoFile, setVideoFile] = useState<File | null>(null);
   const [uploadingVideo, setUploadingVideo] = useState(false);
+  const [aiReadiness, setAiReadiness] = useState<AIReadiness | null>(null);
 
   const fetchCameras = async () => {
     try {
@@ -76,6 +82,11 @@ export default function Cameras() {
   };
 
   useEffect(() => { void fetchCameras(); }, []);
+  useEffect(() => {
+    api.get<AIReadiness>('/alpr/status')
+      .then(response => setAiReadiness(response.data))
+      .catch(() => setAiReadiness(null));
+  }, []);
 
   const summary = useMemo(() => ({
     total: cameras.length,
@@ -84,6 +95,9 @@ export default function Cameras() {
     exit: cameras.filter(c => c.camera_role === 'EXIT').length,
     zone: cameras.filter(c => c.camera_role === 'PARKING_ZONE').length,
   }), [cameras]);
+  const aiReady = aiReadiness?.plate_detector.readiness === 'MODEL_LOADED'
+    && aiReadiness.vehicle_detector.readiness === 'MODEL_LOADED'
+    && aiReadiness.ocr.readiness === 'OCR_READY';
 
   const updateField = <K extends keyof FormState>(key: K, value: FormState[K]) =>
     setForm(prev => ({ ...prev, [key]: value }));
@@ -217,7 +231,9 @@ export default function Cameras() {
               <h2 className="text-xl font-black text-white">Registered Cameras</h2>
               <p className="mt-1 text-sm text-slate-500">These cameras are available to the parking workflow.</p>
             </div>
-            <div className="rounded-xl border border-indigo-400/20 bg-indigo-400/10 px-3 py-2 text-xs font-bold text-indigo-200">ALPR READY</div>
+            <div className={`rounded-xl border px-3 py-2 text-xs font-bold ${aiReadiness ? aiReady ? 'border-emerald-400/20 bg-emerald-400/10 text-emerald-200' : 'border-amber-400/20 bg-amber-400/10 text-amber-200' : 'border-white/10 bg-white/5 text-slate-400'}`}>
+              {aiReadiness ? aiReady ? 'AI READY' : `AI SETUP · PLATE ${aiReadiness.plate_detector.readiness} · VEHICLE ${aiReadiness.vehicle_detector.readiness} · OCR ${aiReadiness.ocr.readiness}` : 'AI STATUS UNAVAILABLE'}
+            </div>
           </div>
 
           {message && <div className="mb-4 rounded-xl border border-indigo-400/20 bg-indigo-400/10 px-4 py-3 text-sm text-indigo-100">{message}</div>}

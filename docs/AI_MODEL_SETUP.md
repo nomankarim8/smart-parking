@@ -1,73 +1,75 @@
-# AI model setup and readiness
+# AI model setup and verified readiness
 
-## Model files
+## Separate models for separate tasks
 
-The backend expects separately trained task-specific weights:
+The backend uses:
 
-- Plate detector: `ai-models\plate_yolo.pt`
-- Vehicle detector: `ai-models\vehicle_yolo.pt`
+- Vehicle detection: `ai-models\vehicle_yolo.pt`
+- Dedicated license-plate detection: `ai-models\plate_yolo.pt`
 
-The plate model must detect plate regions; a generic vehicle detector is not
-interchangeable. The vehicle model must use appropriate vehicle classes.
-Obtain or train weights only when their provenance, license, labels, and
-deployment permissions are known. Do not download untrusted weights
-automatically or commit private weights to source control.
+The local vehicle checkpoint is the official Ultralytics YOLO26n COCO
+detection model, downloaded from the signed `ultralytics/assets` v8.4.0
+release. Its task is `detect`; its classes include `car`, `motorcycle`, `bus`,
+and `truck`. It is not a license-plate detector. The plate model remains
+missing until suitable plate-labeled weights are trained or verified.
 
-The backend defaults to these paths when started from `backend\`. Override
-`PLATE_MODEL_PATH` or `VEHICLE_MODEL_PATH` in `backend\.env` for another
-location. Configure inference with `AI_DEVICE=cpu` (the safe default),
-`ALPR_IMAGE_SIZE=640`, and `ALPR_CONFIDENCE_THRESHOLD=0.80`. A non-CPU
-device is used only when CUDA is available; CPU fallback remains available.
+The Ultralytics source repository identifies its software license as
+AGPL-3.0. Confirm the applicable terms for the specific model weights,
+Ultralytics package, dataset, and intended deployment before redistribution
+or public hosting. Model weights are excluded from Git by `.gitignore`.
+
+The backend expects the paths above when started from `backend\`. Override
+`PLATE_MODEL_PATH` or `VEHICLE_MODEL_PATH` in the local backend environment
+configuration for other locations. CPU is the default; CUDA is used only
+when configured and actually available.
 
 ## Diagnostics
 
-From `backend\`, run:
+From PowerShell:
 
 ```powershell
+Set-Location .\backend
 ..\venv\Scripts\python.exe check_ai.py
+..\venv\Scripts\python.exe check_ai.py --initialize-ocr
+..\venv\Scripts\python.exe check_ai.py --probe-camera 0
 ```
 
-The diagnostic reports configured paths, model loading state, package
-versions, OpenCV, configured/effective inference device, and OCR engine and
-language availability. The authenticated API equivalent is
-`GET /api/v1/alpr/status`. `READY` means a model or engine loaded; it does not
-mean accuracy was validated on real footage. The response keeps
-`real_footage_verified` false.
+`--initialize-ocr` initializes EasyOCR and may download its official language
+weights. `--probe-camera` opens one local camera, reads one frame, and releases
+it. Do not probe a camera while another application is using it. Without a
+probe, the diagnostic reports `REAL_FOOTAGE_NOT_TESTED`.
+
+The authenticated API equivalent for model/OCR status is
+`GET /api/v1/alpr/status`. Readiness states distinguish `PACKAGE_INSTALLED`,
+`MODEL_MISSING`, `MODEL_LOADED`, `MODEL_LOAD_FAILED`, `OCR_READY`,
+`OCR_NOT_INITIALIZED`, and `LANGUAGE_MISSING`. A loaded model is not evidence
+of accuracy.
 
 ## Bengali and English OCR
 
-EasyOCR is configured for English (`en`) and Bengali (`bn`). It initializes
-lazily when ALPR is first used, and its recognition resources may need a
-controlled network download. The status endpoint distinguishes configured
-languages from an initialized reader and reports load errors.
-`OCR_LANGUAGES` accepts a JSON list, for example `["en","bn"]`.
+EasyOCR is configured for Bengali and English (`["bn", "en"]`) and initializes
+once per backend process. Check language support, initialization failures,
+and confidence with the diagnostic. Tesseract remains optional and is ready
+for bilingual OCR only when its executable and both `ben` and `eng` trained
+data are present.
 
-Tesseract is an optional secondary engine. Install it locally with both `eng`
-and `ben` language data, set `TESSERACT_CMD`, then verify
-`languages_available`, `english_ready`, and `bengali_ready`. OCR output is
-preserved separately from the normalized searchable plate. The configured
-`OCR_CONFIDENCE_THRESHOLD` controls manual review; it is not an accuracy
-measurement.
+The API preserves untouched OCR output in `raw_text` and `original_plate`,
+while `normalized_plate` is the canonical matching form. Low-confidence,
+invalid, or unlocalized text requires manual review.
 
-## Entry and exit boundary
+## Camera and parking boundary
 
-The Entry page supports user-initiated image recognition and may submit a
-valid high-confidence result through the existing guarded entry API. CCTV
-Monitor recognition is started by an operator and does not create entries.
-There is no continuous camera tracking/entry worker or automatic camera exit
-worker. Do not advertise camera-driven automation until detector weights,
-deduplication, transaction safety, payment policy, and hardware integration
-have been implemented and verified.
+USB sources use a numeric camera index (normally `0`) in Camera Management.
+The shared capture manager selects DirectShow on Windows, shares a capture
+between viewers, and reconnects after frame-read failure. Camera Management
+and CCTV Monitor remain separate from the Dashboard.
 
-Every entry continues to use backend authorization, blacklist, active-session,
-category, and slot checks. Exit remains operator initiated, and OCR never
-confirms payment.
+There is no unattended automatic entry/exit worker. Camera ALPR remains
+operator-started; a missing dedicated plate detector forces manual
+verification. Exit payment and slot release continue through the existing
+verified workflow; OCR never marks a payment paid.
 
-## Current verified environment
-
-The local AI diagnostic reported plate and vehicle detector weights missing,
-EasyOCR installed but not initialized, Tesseract unavailable, and no real
-footage verification. The configured inference device is CPU. These results
-describe this machine only; consult
-[`FINAL_AI_ACCEPTANCE_REPORT.md`](./FINAL_AI_ACCEPTANCE_REPORT.md) for the
-latest recorded test scope.
+See [`BANGLA_ENGLISH_OCR_GUIDE.md`](./BANGLA_ENGLISH_OCR_GUIDE.md),
+[`LAPTOP_WEBCAM_SETUP.md`](./LAPTOP_WEBCAM_SETUP.md),
+[`BANGLADESH_PLATE_MODEL_TRAINING.md`](./BANGLADESH_PLATE_MODEL_TRAINING.md),
+and [`AI_ACCEPTANCE_TEST_REPORT.md`](./AI_ACCEPTANCE_TEST_REPORT.md).

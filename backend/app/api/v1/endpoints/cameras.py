@@ -8,7 +8,7 @@ from jose import JWTError, jwt
 from sqlalchemy.orm import Session
 
 from app.api.deps import current_user, require_roles
-from app.cameras.stream import CameraStream
+from app.cameras.stream import CameraStream, camera_capture_manager
 from app.core.config import settings
 from app.core.database import get_db
 from app.core.security import create_camera_stream_ticket
@@ -43,6 +43,24 @@ def serialize(camera: Camera) -> dict:
 def list_cameras(db: Session = Depends(get_db), _=Depends(current_user)):
     rows = db.query(Camera).order_by(Camera.camera_role, Camera.camera_id).all()
     return [serialize(camera) for camera in rows]
+
+
+@router.get("/{camera_id}/health")
+def camera_health(
+    camera_id: int,
+    db: Session = Depends(get_db),
+    _=Depends(current_user),
+):
+    camera = db.get(Camera, camera_id)
+    if not camera:
+        raise HTTPException(404, "Camera not found")
+    return {
+        "camera_id": camera.camera_id,
+        "camera_name": camera.camera_name,
+        "camera_role": camera.camera_role.value,
+        "camera_type": camera.camera_type.value,
+        **camera_capture_manager.health(camera_id),
+    }
 
 
 @router.post("/", status_code=status.HTTP_201_CREATED)

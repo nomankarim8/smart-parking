@@ -2,12 +2,12 @@
 
 ## Readiness and licensing
 
-No trained vehicle/plate weights or labeled dataset were present in the
-verified project directories. This guide describes a reproducible training
-workflow; it does not claim that a model was trained. Use only a checkpoint,
-images, and annotations whose licenses and collection permissions allow the
-intended training and deployment. Keep source records and license terms with
-the dataset. Do not use a generic vehicle checkpoint as a plate detector.
+The project now has a verified generic YOLO26n COCO vehicle-detection
+checkpoint, but no dedicated plate weights or labeled plate dataset. No
+custom vehicle or plate model was trained. Use only a checkpoint, images, and
+annotations whose licenses and collection permissions allow the intended
+training and deployment. Keep source records and license terms with the
+dataset. Do not use a generic vehicle checkpoint as a plate detector.
 
 The project declares Ultralytics in `backend\requirements.txt`. Before
 deployment, check the installed Ultralytics and PyTorch licenses, supported
@@ -60,13 +60,15 @@ Set-Location .\backend
 ..\venv\Scripts\Activate.ps1
 ```
 
-Use a locally available, licensed Ultralytics-compatible starting checkpoint.
-The placeholder below is not a downloadable model:
+For plate detection, the maintained training script requires an existing
+licensed checkpoint and a reviewed dataset YAML. It refuses to download
+weights automatically:
 
 ```powershell
-$checkpoint = "C:\licensed-models\approved-detection-checkpoint.pt"
-yolo detect train model="$checkpoint" data="C:\path\to\datasets\bd-plates\plates.yaml" imgsz=640 epochs=100
-yolo detect val model="runs\detect\train\weights\best.pt" data="C:\path\to\datasets\bd-plates\plates.yaml" split=test imgsz=640
+Set-Location .\backend
+..\venv\Scripts\python.exe train_plate_model.py `
+  --data "C:\licensed-datasets\bd-plates\plates.yaml" `
+  --weights "..\ai-models\vehicle_yolo.pt" --imgsz 640 --epochs 100
 ```
 
 Record precision, recall, mAP50, mAP50-95, false detections, missed plates,
@@ -75,8 +77,9 @@ character accuracy must be evaluated separately on a held-out labeled image
 set; detector mAP is not OCR accuracy. Review qualitative false positives
 before accepting the checkpoint.
 
-After review, copy a validated task-specific checkpoint to the configured
-path and run the authenticated ALPR readiness diagnostic:
+After reviewing the held-out test results and licenses, copy a validated
+task-specific checkpoint to the configured path and run the ALPR readiness
+diagnostic:
 
 ```powershell
 New-Item -ItemType Directory -Force ..\ai-models | Out-Null

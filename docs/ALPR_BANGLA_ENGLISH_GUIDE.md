@@ -2,14 +2,14 @@
 
 ## What is configured
 
-- EasyOCR is configured for `en` and `bn`, and is initialized lazily on the
+- EasyOCR is configured for `bn` and `en`, and is initialized once on the
   first request. Its model assets may require a controlled first-run download.
 - Tesseract is optional and is used only when its executable is available.
   Bengali recognition requires `ben`; English requires `eng`.
 - `backend/app/services/plate.py` normalizes Bengali digits, selected Bengali
   plate class characters, spacing, punctuation, and known region aliases.
-- The ALPR API returns the OCR engine text as `raw_text`; it returns the
-  canonical searchable value separately as `normalized_plate`.
+- The ALPR API returns untouched OCR text as `raw_text` and `original_plate`;
+  it returns the canonical searchable value separately as `normalized_plate`.
 - `OCR_CONFIDENCE_THRESHOLD` controls manual review. Format validity does not
   add to the OCR confidence score.
 
@@ -19,7 +19,7 @@ In `backend\.env`, set:
 
 ```env
 OCR_ENABLED=true
-OCR_LANGUAGES=["en","bn"]
+OCR_LANGUAGES=["bn","en"]
 OCR_CONFIDENCE_THRESHOLD=0.80
 BENGALI_OCR_ENABLED=true
 TESSERACT_CMD=C:\Program Files\Tesseract-OCR\tesseract.exe
@@ -33,9 +33,9 @@ Set-Location .\backend
 ..\venv\Scripts\python.exe check_ai.py
 ```
 
-The `easyocr` status is `AVAILABLE_NOT_INITIALIZED` until an OCR request
-initializes it. `Tesseract` readiness and the installed `eng`/`ben` languages
-are reported separately.
+The `easyocr` readiness is `OCR_NOT_INITIALIZED` until an OCR request or the
+explicit diagnostic initializes it. `Tesseract` readiness and the installed
+`eng`/`ben` languages are reported separately.
 
 ## Normalization examples
 

@@ -1,47 +1,44 @@
-# Final AI acceptance report
+# Final AI and Camera Acceptance Report
 
-**Scope:** source inspection, focused ALPR tests, the complete backend suite,
-and isolated MariaDB integration tests in the current local checkout. This is
-not a production or physical-camera acceptance certificate.
+**Overall status: PARTIAL.** This report records checks from the current local
+checkout. Passing unit/integration tests and runtime readiness do not establish
+plate-recognition accuracy, production readiness, or physical-camera operation.
 
-| Item | Status | Evidence / limitation |
+| Area | Status | Evidence |
 |---|---|---|
-| Bangla digit and selected class normalization | PASS | Parser tests cover the requested Bengali examples and canonical output. |
-| English example normalization | PASS | Parser regression tests cover both supplied English examples. |
-| EasyOCR Bengali/English configuration | PASS | EasyOCR 1.7.2 is installed and its package configuration includes Bengali; source now requests `en` and `bn`. Reader model initialization is lazy and not verified here. |
-| Raw OCR preservation and confidence gating | PASS | Focused unit test verifies original OCR text remains unchanged and low confidence stays manual. |
-| Backend regression suite | PASS | 84 backend tests passed with no skips; two dependency deprecation warnings remain. |
-| MariaDB same-vehicle and last-slot concurrency | PASS | Both ran against a fresh disposable `smart_parking_test_*` database. |
-| MariaDB failed-entry rollback | PASS | A failed no-slot entry left no new vehicle or active record. |
-| MariaDB duplicate exit/payment | PASS | Concurrent duplicate exit created one payment; the second request was rejected. |
-| Vehicle detector weights | BLOCKED | `ai-models` has no weights; vehicle detection is unavailable. |
-| Plate detector weights | BLOCKED | `ai-models` has no weights; automatic plate localization is unavailable. |
-| Tesseract and `ben`/`eng` data | BLOCKED | Diagnostic returned `TesseractNotFoundError`; no language data was available. |
-| EasyOCR runtime inference | NOT TESTED | No OCR model assets were intentionally downloaded or initialized. |
-| Actual Bengali plate images | NOT TESTED | No labeled plate-image dataset was found or run. |
-| Actual English plate images | NOT TESTED | No labeled plate-image dataset was found or run. |
-| Camera hardware / multi-view capture | NOT TESTED | No physical camera was available. Demo video is simulation only. |
-| Automatic camera entry / exit | BLOCKED | No background tracking/entry or exit worker is implemented; detector weights are missing. Existing image-assisted entry and operator checkout remain available. |
-| MariaDB automatic-camera-entry concurrency | NOT TESTED | No automatic camera worker exists to exercise; manual/image-assisted entry concurrency passed. |
-| Dashboard camera section removal | PARTIAL | Source and production build retain the earlier removal; an authenticated browser render was not repeated. |
+| Vehicle model loading | PASS | `check_ai.py --initialize-ocr` loaded the configured Ultralytics 8.4.136 `detect` model on CPU. It exposes COCO classes including car, motorcycle, bus, and truck. |
+| Vehicle detection on authorized real footage | NOT TESTED | No suitable authorized sample footage/image was available for acceptance inference. An earlier webcam YOLO smoke run detected people, not vehicles or plates; this is not vehicle/ALPR validation. |
+| Dedicated plate model | BLOCKED | The configured plate checkpoint is missing. Generic COCO weights are not a plate detector. |
+| EasyOCR runtime readiness | PASS | Diagnostic initialized EasyOCR 1.7.2 on CPU with Bengali (`bn`) and English (`en`) available. This proves initialization, not recognition accuracy. |
+| Tesseract OCR | BLOCKED | The configured executable is absent; Bengali and English Tesseract language data are unavailable. |
+| OCR language/normalization tests | PASS | Focused tests cover Bengali and English normalization and OCR-confidence/manual-review behavior. |
+| Plate accuracy on real labeled images | NOT TESTED | No authorized, labeled plate-image dataset or dedicated plate checkpoint was supplied. No accuracy result is claimed. |
+| Shared camera manager behavior | PASS | Backend tests cover shared viewers, capture cleanup, reconnection, and health reporting. |
+| Physical camera/browser stream acceptance | NOT TESTED | No physical-device multi-view browser acceptance run was performed. The webcam smoke run does not establish application stream reliability. |
+| Automatic entry/exit workers | BLOCKED | Persistent camera tracking and automatic entry/exit workers are not implemented; plate localization is also unavailable. Manual/operator workflows remain authoritative. |
+| Backend regression tests | PASS | 90 passed, 0 skipped against the normal test configuration plus a disposable MariaDB concurrency database. |
+| Frontend lint, TypeScript, production build | PASS | `npm run lint` and `npm run build` passed; the build runs `tsc -b` before Vite. |
 
-## Current diagnostic evidence
+## Diagnostics
 
-The project diagnostic reported EasyOCR 1.7.2 installed and available but not
-initialized; plate and vehicle model statuses `MODEL_MISSING`; Tesseract
-`MISSING`; configured/effective inference device CPU; CUDA unavailable; and
-`real_footage_verified=false`. EasyOCR package source includes Bengali and
-English-compatible recognition, and a unit test verifies that the reader is
-configured with `["en","bn"]`; actual OCR model assets were not initialized.
-The code does not fabricate detections or assert accuracy.
+The readiness diagnostic reported:
 
-## Next steps
+- Vehicle model: `MODEL_LOADED`, task `detect`; CPU effective, CUDA unavailable.
+- Plate model: `MODEL_MISSING`; `automatic_plate_localization=false`.
+- EasyOCR: `OCR_READY`; `bn` and `en` available on CPU.
+- Tesseract: missing; no language packs available.
+- Real-footage status: `REAL_FOOTAGE_NOT_TESTED`.
 
-Provide institution-authorized trained plate and vehicle checkpoints, install
-and verify the Bengali/English OCR resources, test on labeled authorized
-images, and provide the physical camera. Existing parking transaction tests
-passed on an isolated MariaDB test database; implement and validate the
-missing persistent automatic camera workers before claiming end-to-end
-entry/exit automation. See
-[`AI_TRAINING_GUIDE.md`](./AI_TRAINING_GUIDE.md) and
-[`AUTOMATIC_ENTRY_EXIT_GUIDE.md`](./AUTOMATIC_ENTRY_EXIT_GUIDE.md).
+The project intentionally does not claim detections, plate accuracy, or
+automatic camera entry/exit in the absence of the required model, dataset, and
+acceptance footage.
+
+## Follow-up needed
+
+Supply licensed plate weights and an authorized labeled dataset, validate on a
+held-out set, provide an available camera source, and implement/test the
+persistent automatic entry/exit workers before claiming full ALPR automation.
+See [`AI_MODEL_SETUP.md`](./AI_MODEL_SETUP.md),
+[`BANGLA_ENGLISH_OCR_GUIDE.md`](./BANGLA_ENGLISH_OCR_GUIDE.md),
+[`LAPTOP_WEBCAM_SETUP.md`](./LAPTOP_WEBCAM_SETUP.md), and
+[`AUTOMATIC_ENTRY_EXIT.md`](./AUTOMATIC_ENTRY_EXIT.md).

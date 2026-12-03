@@ -12,3 +12,6 @@ backend/app/uploads/*
 !backend/uploads/plates/.gitkeep
 *.log
 backups/
+*.pt
+*.pth
+*.onnx
