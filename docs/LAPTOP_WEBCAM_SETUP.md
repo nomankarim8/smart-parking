@@ -14,6 +14,7 @@ POST /api/v1/cameras/webcam/start
 GET  /api/v1/cameras/webcam/status
 POST /api/v1/cameras/webcam/stop
 GET  /api/v1/cameras/webcam/stream
+POST /api/v1/cameras/webcam/confirm
 ```
 
 The POST routes use the application's existing authentication/CSRF
@@ -36,20 +37,30 @@ that track during the cooldown. Tracking expires after
 confidence are preserved; the cache does not invent a plate number.
 
 The worker retains the latest in-memory result and annotated frame. A start
-without a request body is observation-only. To enable parking operations,
-configure a USB gate camera with source matching `WEBCAM_INDEX`, then start
-with an explicit mode, for example:
+without a request body is observation-only. Starting with an ENTRY or EXIT
+mode also remains detection-only by default: candidate detections are kept
+server-side for `WEBCAM_CONFIRMATION_TTL_SECONDS` (default 30 seconds), and
+do not create transactions until an authorized operator confirms them from
+CCTV Monitor. The confirmation endpoint accepts only a candidate ID produced
+by the running worker and a confirmed/corrected plate.
+
+To review gate detections, configure a USB gate camera with source matching
+`WEBCAM_INDEX`, then start with an explicit mode, for example:
 
 ```json
 {"mode":"ENTRY","camera_id":1}
 ```
 
-Use `"EXIT"` for exit processing. Only authorized operational roles can start
-these modes. Automatic entry uses the existing blacklist, active-session,
-slot-allocation, and audit checks. Automatic exit creates the existing pending
-payment; payment verification remains an operator/provider action, and a slot
-is not released while payment is pending. Repeated actions are debounced and
-uncertain detections are reported for manual handling.
+Use `"EXIT"` for exit detections. Only authorized operational roles can start
+these modes and confirm actions. Manual confirmation uses the existing
+blacklist, active-session, slot-allocation, billing, and audit checks.
+Confirmed charged exits create the existing pending payment; payment
+verification remains an operator/provider action, and a slot is not released
+while payment is pending. Repeated actions are debounced.
+
+`AUTO_ACTION_ENABLED=false` is the safe default. Only set it to `true` after
+separate validation and explicit approval; this opt-in requires both genuine
+vehicle and license-plate models before a gate mode can start.
 
 For browser viewing, the separate **Camera Management** page can still be
 configured with:
@@ -87,8 +98,8 @@ uses `opencv-python-headless`; therefore the standalone command
 Do not replace the server's headless OpenCV dependency merely to enable
 `imshow()`.
 
-The AI worker is explicitly operator-started and creates transactions only
-when an ENTRY/EXIT mode is selected and confidence/validation gates pass. The
+The AI worker is explicitly operator-started. By default it only exposes
+detections for operator confirmation and does not create transactions. The
 camera API can expose `MODEL_MISSING`, `NO_VEHICLE_DETECTIONS`,
 `PLATE_MODEL_MISSING`, or OCR/manual-review status. A verified plate
 checkpoint is currently missing. The real webcam can be probed and streamed,

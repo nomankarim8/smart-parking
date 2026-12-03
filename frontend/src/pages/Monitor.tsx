@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { AlertTriangle, Camera, CircleDot, ExternalLink, ScanLine, Video } from 'lucide-react';
 import api from '../services/api';
+import { useAuth } from '../context/AuthContext';
 import type { ALPRResult } from '../types';
 
 type CameraItem = {
@@ -20,6 +21,138 @@ type ALPRStatus = {
   automatic_plate_localization: boolean;
   vehicle_detection: boolean;
 };
+
+type WebcamPlate = {
+  candidate_id?: string;
+  vehicle_index?: number;
+  vehicle_type?: string;
+  normalized_plate: string;
+  raw_text: string;
+  confidence: number;
+  detection_confidence: number;
+  status: string;
+  verification_required: boolean;
+  parking_action?: {
+    status: string;
+    detail?: string;
+    candidate_id?: string;
+    record_id?: number;
+    slot?: string;
+    payment_status?: string;
+    net_amount?: number;
+  };
+};
+
+type LaptopWebcamStatus = {
+  state: string;
+  running: boolean;
+  camera_index: number;
+  camera_connected: boolean;
+  operation_mode: 'ENTRY'|'EXIT'|null;
+  auto_action_enabled: boolean;
+  last_error: string|null;
+  latest_result: {
+    status: string;
+    vehicles: {vehicle_type:string;confidence:number}[];
+    plates: WebcamPlate[];
+  }|null;
+  models: {
+    vehicle_status: string;
+    plate_status: string;
+  };
+};
+
+function LaptopWebcamMonitor(){
+  const {user}=useAuth();
+  const canConfirm=['SUPER_ADMIN','ADMIN','OPERATOR'].includes(user?.role??'');
+  const [status,setStatus]=useState<LaptopWebcamStatus|null>(null);
+  const [error,setError]=useState('');
+  const [corrections,setCorrections]=useState<Record<string,string>>({});
+  const [confirming,setConfirming]=useState<string|null>(null);
+  const [streamError,setStreamError]=useState('');
+  const streamUrl=`${api.defaults.baseURL??''}/cameras/webcam/stream`;
+
+  useEffect(()=>{
+    let active=true;
+    const refresh=async()=>{
+      try{
+        const response=await api.get<LaptopWebcamStatus>('/cameras/webcam/status');
+        if(active){setStatus(response.data);setError('')}
+      }catch{
+        if(active){setStatus(null);setError('Could not read laptop webcam status. Sign in again or check the backend.')}
+      }
+    };
+    void refresh();
+    const timer=window.setInterval(()=>void refresh(),2000);
+    return()=>{active=false;window.clearInterval(timer)};
+  },[]);
+
+  const confirmAction=async(plate:WebcamPlate)=>{
+    const candidateId=plate.candidate_id||plate.parking_action?.candidate_id;
+    if(!candidateId)return;
+    const confirmedPlate=corrections[candidateId]??plate.normalized_plate??plate.raw_text??'';
+    setConfirming(candidateId);
+    setError('');
+    try{
+      const response=await api.post<LaptopWebcamStatus&{confirmation_result?:{status:string;detail?:string}}>('/cameras/webcam/confirm',{
+        candidate_id:candidateId,
+        confirmed_plate:confirmedPlate,
+      });
+      setStatus(response.data);
+      setError(response.data.confirmation_result?.detail||response.data.confirmation_result?.status||'Operator confirmation submitted.');
+    }catch(error:unknown){
+      const detail=typeof error==='object'&&error!==null&&'response'in error
+        ?(error as {response?:{data?:{detail?:string}}}).response?.data?.detail
+        :undefined;
+      setError(detail||'Could not confirm this webcam action.');
+    }finally{setConfirming(null)}
+  };
+
+  return <section className="glass mb-5 overflow-hidden rounded-2xl">
+    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 p-4">
+      <div>
+        <h2 className="font-black text-white">Laptop Built-in Webcam</h2>
+        <p className="mt-1 text-xs text-slate-500">OpenCV index {status?.camera_index??0} · {status?.operation_mode??'no gate mode selected'}</p>
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <span className={`rounded-full px-3 py-1 text-xs font-bold ${status?.running&&status.camera_connected?'bg-emerald-400/10 text-emerald-200':'bg-amber-400/10 text-amber-200'}`}>{status?.camera_connected?'CONNECTED':status?.state??'STATUS UNAVAILABLE'}</span>
+        <Link to="/cameras" className="rounded-lg border border-slate-700 px-3 py-2 text-xs font-bold text-slate-200">Webcam controls</Link>
+      </div>
+    </div>
+    {(error||status?.last_error)&&<p role="status" className="border-b border-slate-800 px-4 py-3 text-sm text-amber-200">{error||status?.last_error}</p>}
+    {status?.running?<div className="grid gap-4 p-4 xl:grid-cols-[1.25fr_1fr]">
+      <div className="overflow-hidden rounded-xl border border-slate-800 bg-slate-950">
+        <img src={streamUrl} crossOrigin="use-credentials" alt="Annotated built-in webcam stream" onError={()=>setStreamError('Live stream is unavailable. Check backend camera status.')} onLoad={()=>setStreamError('')} className="aspect-video w-full object-contain"/>
+        {streamError&&<p className="p-3 text-xs text-amber-300">{streamError}</p>}
+      </div>
+      <div className="space-y-3">
+        <div className="flex flex-wrap justify-between gap-2 text-xs font-bold uppercase tracking-wider text-slate-500">
+          <span>{status.latest_result?.status??'Waiting for inference'}</span>
+          <span>Vehicle {status.models.vehicle_status} · Plate {status.models.plate_status}</span>
+        </div>
+        {!status.auto_action_enabled&&<p className="rounded-lg border border-indigo-400/20 bg-indigo-400/5 p-3 text-xs text-indigo-200">Automatic actions are disabled. Review and confirm each action explicitly.</p>}
+        {status.latest_result?.vehicles.map((vehicle,index)=><div key={`vehicle-${index}`} className="rounded-lg border border-slate-800 bg-slate-950/60 p-3 text-sm text-slate-200">Detected vehicle: <b>{vehicle.vehicle_type}</b> · confidence {vehicle.confidence.toFixed(3)}</div>)}
+        {status.latest_result?.plates.length?status.latest_result.plates.map((plate,index)=>{
+          const candidateId=plate.candidate_id||plate.parking_action?.candidate_id;
+          const confirmable=Boolean(candidateId&&['AWAITING_OPERATOR_CONFIRMATION','INVALID_PLATE'].includes(plate.parking_action?.status||''));
+          const vehicle=typeof plate.vehicle_index==='number'?status.latest_result?.vehicles[plate.vehicle_index]:undefined;
+          return <div key={`${candidateId||plate.normalized_plate}-${index}`} className="rounded-xl border border-slate-800 bg-slate-950/60 p-3">
+            <div className="font-bold text-white">{plate.normalized_plate||plate.raw_text||'Plate text not recognized'}</div>
+            {plate.raw_text&&plate.raw_text!==plate.normalized_plate&&<p className="mt-1 break-words text-xs text-slate-400">Raw OCR: {plate.raw_text}</p>}
+            <p className="mt-1 text-xs text-slate-400">Vehicle {vehicle?.vehicle_type||plate.vehicle_type||'unknown'} · Plate detection {plate.detection_confidence.toFixed(3)} · OCR {plate.confidence.toFixed(3)}</p>
+            <p className={`mt-1 text-xs font-bold ${plate.verification_required?'text-amber-300':'text-emerald-300'}`}>{plate.verification_required?'MANUAL VERIFICATION REQUIRED':plate.status} · Action {plate.parking_action?.status||'DETECTION ONLY'}</p>
+            {plate.parking_action?.detail&&<p className="mt-1 text-xs text-slate-400">{plate.parking_action.detail}</p>}
+            {confirmable&&candidateId&&canConfirm&&<div className="mt-3 flex flex-wrap gap-2">
+              <input aria-label="Verify or correct recognized plate" value={corrections[candidateId]??plate.normalized_plate??plate.raw_text??''} onChange={event=>setCorrections(current=>({...current,[candidateId]:event.target.value}))} className="min-w-0 flex-1 rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white"/>
+              <button type="button" disabled={confirming===candidateId} onClick={()=>void confirmAction(plate)} className="rounded-lg bg-indigo-500 px-3 py-2 text-xs font-bold text-white disabled:opacity-50">{confirming===candidateId?'CONFIRMING…':'CONFIRM ACTION'}</button>
+            </div>}
+            {confirmable&&!canConfirm&&<p className="mt-3 text-xs text-slate-500">Your account is not permitted to confirm parking actions.</p>}
+          </div>;
+        }):<p className="rounded-xl border border-dashed border-slate-800 p-4 text-sm text-slate-500">No plate detections in the latest processed frame.</p>}
+      </div>
+    </div>:<div className="p-4 text-sm text-slate-400">{status?.state==='ERROR'?status.last_error:'Start the webcam from Camera Management to view its live stream and detections.'}</div>}
+  </section>;
+}
 
 function CameraFeed({camera}:{camera:CameraItem}){
   const imageRef=useRef<HTMLImageElement|null>(null);
@@ -124,6 +257,7 @@ export default function Monitor(){
   return <div className="min-w-0 p-4 sm:p-6 lg:p-8">
     <header className="mb-7 flex flex-wrap items-end justify-between gap-3"><div><div className="text-xs font-bold uppercase tracking-[.2em] text-emerald-300">Live operations</div><h1 className="mt-1 text-3xl font-black text-white">CCTV Monitor</h1><p className="mt-2 max-w-3xl text-sm text-slate-500">View configured CCTV/RTSP streams or uploaded demo clips. Start ALPR to recognize Bangla or English plates from the live frames.</p></div><Link to="/cameras" className="rounded-xl border border-slate-700 px-4 py-2.5 text-sm font-bold text-slate-200">Manage cameras & video</Link></header>
     {error&&<p role="alert" className="mb-4 rounded-xl border border-rose-400/20 bg-rose-400/5 p-3 text-sm text-rose-300">{error}</p>}
+    <LaptopWebcamMonitor/>
     {alprStatus&&!alprStatus.automatic_plate_localization&&<p role="status" className="mb-4 rounded-xl border border-amber-400/20 bg-amber-400/5 p-3 text-sm text-amber-200">Plate detector model is missing or unavailable. Camera video and OCR/manual review remain available; plate bounding boxes and vehicle detection are not active.</p>}
     {!error&&!cameras.length?<section className="glass rounded-2xl p-10 text-center"><Video className="mx-auto mb-3 text-slate-500" size={36}/><h2 className="font-bold text-white">No cameras configured</h2><p className="mt-2 text-sm text-slate-500">Add a camera or upload a demo video to begin monitoring.</p><Link to="/cameras" className="mt-5 inline-flex rounded-xl bg-indigo-500 px-4 py-2.5 text-sm font-bold text-white">Open camera setup</Link></section>:<div className="grid min-w-0 gap-5 xl:grid-cols-2">{cameras.map(camera=><CameraFeed key={camera.camera_id} camera={camera}/>)}</div>}
   </div>;

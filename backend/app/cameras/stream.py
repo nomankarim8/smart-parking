@@ -1,3 +1,6 @@
+import errno
+import os
+import tempfile
 import threading
 import time
 import platform
@@ -5,6 +8,53 @@ from pathlib import Path
 from typing import Generator, Union
 
 import cv2
+
+
+class _DeviceProcessLock:
+    def __init__(self, device_index: int):
+        self._path = Path(tempfile.gettempdir()) / f"smart-parking-webcam-{device_index}.lock"
+        self._file = None
+
+    def acquire(self) -> bool:
+        lock_file = self._path.open("a+b")
+        if lock_file.seek(0, os.SEEK_END) == 0:
+            lock_file.write(b"\0")
+            lock_file.flush()
+        lock_file.seek(0)
+        try:
+            if os.name == "nt":
+                import msvcrt
+
+                msvcrt.locking(lock_file.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+
+                fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as exc:
+            lock_file.close()
+            if exc.errno in {errno.EACCES, errno.EAGAIN, errno.EDEADLK}:
+                return False
+            raise
+        self._file = lock_file
+        return True
+
+    def release(self) -> None:
+        lock_file = self._file
+        if lock_file is None:
+            return
+        try:
+            lock_file.seek(0)
+            if os.name == "nt":
+                import msvcrt
+
+                msvcrt.locking(lock_file.fileno(), msvcrt.LK_UNLCK, 1)
+            else:
+                import fcntl
+
+                fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
+        finally:
+            lock_file.close()
+            self._file = None
 
 
 class _CaptureSession:
@@ -18,6 +68,14 @@ class _CaptureSession:
         self.last_success_at: float | None = None
         self.last_error: str | None = None
         self.reconnection_count = 0
+        device_index = (
+            int(source)
+            if isinstance(source, int) or (isinstance(source, str) and source.isdigit())
+            else None
+        )
+        self._device_process_lock = (
+            _DeviceProcessLock(device_index) if device_index is not None else None
+        )
         self.lock = threading.Lock()
         self.thread = threading.Thread(target=self._capture_loop, daemon=True, name=f"camera-{camera_id}")
 
@@ -42,45 +100,63 @@ class _CaptureSession:
         return capture
 
     def _capture_loop(self) -> None:
-        while self.running:
-            capture = self._open()
-            if not capture.isOpened():
-                capture.release()
-                with self.lock:
-                    self.last_error = "Unable to open configured camera source"
-                time.sleep(1)
-                continue
-
+        if self._device_process_lock is not None:
             try:
-                while self.running:
-                    ok, frame = capture.read()
-                    if not ok or frame is None:
-                        if isinstance(self.source, str) and Path(self.source).is_file():
-                            capture.release()
-                            capture = self._open()
-                            if capture.isOpened():
-                                continue
-                        with self.lock:
-                            self.last_error = "Stalled or interrupted frame read"
-                            self.reconnection_count += 1
-                        break
+                acquired = self._device_process_lock.acquire()
+            except OSError as exc:
+                with self.lock:
+                    self.last_error = f"Unable to acquire webcam process lock: {exc}"
+                    self.running = False
+                return
+            if not acquired:
+                with self.lock:
+                    self.last_error = "Laptop webcam is owned by another backend process"
+                    self.running = False
+                return
 
-                    height, width = frame.shape[:2]
-                    if width > 960:
-                        scale = 960 / width
-                        frame = cv2.resize(frame, (int(width * scale), int(height * scale)), interpolation=cv2.INTER_AREA)
-                    ok, encoded = cv2.imencode(".jpg", frame, [int(cv2.IMWRITE_JPEG_QUALITY), 78])
-                    if ok:
-                        with self.lock:
-                            self.latest_frame = encoded.tobytes()
-                            self.frame_sequence += 1
-                            self.last_success_at = time.time()
-                            self.last_error = None
-                    time.sleep(0.05)
-            finally:
-                capture.release()
-            if self.running:
-                time.sleep(0.5)
+        try:
+            while self.running:
+                capture = self._open()
+                if not capture.isOpened():
+                    capture.release()
+                    with self.lock:
+                        self.last_error = "Unable to open configured camera source"
+                    time.sleep(1)
+                    continue
+
+                try:
+                    while self.running:
+                        ok, frame = capture.read()
+                        if not ok or frame is None:
+                            if isinstance(self.source, str) and Path(self.source).is_file():
+                                capture.release()
+                                capture = self._open()
+                                if capture.isOpened():
+                                    continue
+                            with self.lock:
+                                self.last_error = "Stalled or interrupted frame read"
+                                self.reconnection_count += 1
+                            break
+
+                        height, width = frame.shape[:2]
+                        if width > 960:
+                            scale = 960 / width
+                            frame = cv2.resize(frame, (int(width * scale), int(height * scale)), interpolation=cv2.INTER_AREA)
+                        ok, encoded = cv2.imencode(".jpg", frame, [int(cv2.IMWRITE_JPEG_QUALITY), 78])
+                        if ok:
+                            with self.lock:
+                                self.latest_frame = encoded.tobytes()
+                                self.frame_sequence += 1
+                                self.last_success_at = time.time()
+                                self.last_error = None
+                        time.sleep(0.05)
+                finally:
+                    capture.release()
+                if self.running:
+                    time.sleep(0.5)
+        finally:
+            if self._device_process_lock is not None:
+                self._device_process_lock.release()
 
 
 class SharedCameraCaptureManager:

@@ -37,6 +37,11 @@ class WebcamStart(BaseModel):
     camera_id: int | None = Field(default=None, gt=0)
 
 
+class WebcamConfirm(BaseModel):
+    candidate_id: str = Field(min_length=8, max_length=160)
+    confirmed_plate: str = Field(min_length=3, max_length=80)
+
+
 def serialize(camera: Camera) -> dict:
     return {
         "camera_id": camera.camera_id,
@@ -127,6 +132,18 @@ def start_laptop_webcam(
 @router.post("/webcam/stop")
 def stop_laptop_webcam(_=Depends(current_user)):
     return laptop_webcam_service.stop()
+
+
+@router.post("/webcam/confirm")
+def confirm_laptop_webcam_detection(
+    payload: WebcamConfirm,
+    user=Depends(require_roles("SUPER_ADMIN", "ADMIN", "OPERATOR")),
+):
+    return laptop_webcam_service.confirm_detection(
+        payload.candidate_id,
+        user.user_id,
+        payload.confirmed_plate,
+    )
 
 
 @router.get("/webcam/status")

@@ -33,6 +33,8 @@ type WebcamStatus = {
   state: string;
   running: boolean;
   camera_index: number;
+  camera_connected: boolean;
+  auto_action_enabled: boolean;
   operation_mode: ParkingMode | null;
   operation_camera_id: number | null;
   last_error: string | null;
@@ -43,6 +45,8 @@ type WebcamStatus = {
   models: {
     vehicle_ready: boolean;
     plate_ready: boolean;
+    vehicle_status: string;
+    plate_status: string;
   };
 };
 
@@ -266,7 +270,7 @@ export default function Cameras() {
         camera_id: Number(webcamCameraId),
       });
       setWebcamStatus(response.data);
-      setWebcamMessage(`${webcamMode} camera mode started. Automatic transactions require valid high-confidence detections.`);
+      setWebcamMessage(`${webcamMode} webcam started. Review detections in CCTV Monitor and confirm each action.`);
     } catch (error: unknown) {
       setWebcamMessage(errorMessage(error));
     } finally {
@@ -287,8 +291,6 @@ export default function Cameras() {
       setWebcamBusy(false);
     }
   };
-
-  const streamUrl = `${api.defaults.baseURL ?? ''}/cameras/webcam/stream`;
 
   return (
     <div className="p-4 sm:p-6 lg:p-8">
@@ -338,8 +340,7 @@ export default function Cameras() {
           <div>
             <h2 className="text-xl font-black text-white">Laptop Webcam Parking Mode</h2>
             <p className="mt-1 max-w-3xl text-sm text-slate-400">
-              Explicitly select ENTRY or EXIT to let verified AI detections call the existing parking workflow.
-              Uncertain readings require operator handling.
+              Use the built-in webcam (OpenCV index 0). Select ENTRY or EXIT; actions require explicit operator confirmation by default.
             </p>
           </div>
           <span className={`w-fit rounded-full px-3 py-1 text-xs font-black ${webcamStatus?.running ? 'bg-emerald-400/10 text-emerald-200' : webcamStatus?.state === 'ERROR' ? 'bg-rose-400/10 text-rose-200' : 'bg-white/10 text-slate-300'}`}>
@@ -350,8 +351,8 @@ export default function Cameras() {
           <label className="block">
             <span className="mb-2 block text-xs font-bold uppercase tracking-wider text-slate-500">Operation mode</span>
             <select value={webcamMode} onChange={event => setWebcamMode(event.target.value as ParkingMode)} disabled={webcamStatus?.running} className="w-full rounded-xl border border-white/10 bg-slate-950/70 px-4 py-3 text-white">
-              <option value="ENTRY">ENTRY · create parking session</option>
-              <option value="EXIT">EXIT · calculate fee and request payment</option>
+              <option value="ENTRY">ENTRY · review vehicle entry</option>
+              <option value="EXIT">EXIT · review fee and payment</option>
             </select>
           </label>
           <label className="block">
@@ -363,35 +364,20 @@ export default function Cameras() {
           </label>
           {webcamStatus?.running
             ? <button type="button" disabled={webcamBusy} onClick={() => void stopWebcam()} className="inline-flex items-center justify-center gap-2 rounded-xl border border-rose-400/20 bg-rose-400/10 px-4 py-3 text-sm font-bold text-rose-200 disabled:opacity-50"><Square size={16}/>{webcamBusy ? 'STOPPING…' : 'STOP WEBCAM'}</button>
-            : <button type="button" disabled={webcamBusy || !aiReady || !webcamCameraId} onClick={() => void startWebcam()} className="inline-flex items-center justify-center gap-2 rounded-xl bg-indigo-500 px-4 py-3 text-sm font-bold text-white disabled:opacity-50"><Play size={16}/>{webcamBusy ? 'STARTING…' : `START ${webcamMode}`}</button>}
+            : <button type="button" disabled={webcamBusy || !webcamCameraId} onClick={() => void startWebcam()} className="inline-flex items-center justify-center gap-2 rounded-xl bg-indigo-500 px-4 py-3 text-sm font-bold text-white disabled:opacity-50"><Play size={16}/>{webcamBusy ? 'STARTING…' : 'START WEBCAM'}</button>}
         </div>
-        <p className="mt-3 text-xs text-slate-500">
-          Camera index {webcamStatus?.camera_index ?? 0}. Both genuine model weights and OCR readiness are required to start automatic mode.
-          Charged exits create one pending payment; an authorized operator must verify payment before the slot is released.
-        </p>
-        {!aiReady && <p className="mt-2 text-sm text-amber-300">Automatic mode is unavailable until vehicle detection, plate detection, and OCR are ready.</p>}
+        <div className="mt-3 flex flex-wrap gap-x-5 gap-y-2 text-xs text-slate-400">
+          <span>Device index: {webcamStatus?.camera_index ?? 0}</span>
+          <span>Camera: {webcamStatus?.camera_connected ? 'CONNECTED' : webcamStatus?.running ? 'DISCONNECTED' : 'STOPPED'}</span>
+          <span>Vehicle model: {webcamStatus?.models.vehicle_status ?? aiReadiness?.vehicle_detector.readiness ?? 'CHECKING'}</span>
+          <span>Plate model: {webcamStatus?.models.plate_status ?? aiReadiness?.plate_detector.readiness ?? 'CHECKING'}</span>
+          <span>OCR: {aiReadiness?.ocr.readiness ?? 'CHECKING'}</span>
+          <span>Auto actions: {webcamStatus?.auto_action_enabled ? 'ENABLED BY CONFIGURATION' : 'DISABLED - OPERATOR CONFIRMATION REQUIRED'}</span>
+        </div>
+        {!aiReady && <p className="mt-2 text-sm text-amber-300">Camera can still run for diagnostics; AI results are unavailable until the required models and OCR are ready.</p>}
         {webcamMessage && <div className="mt-3 rounded-xl border border-indigo-400/20 bg-indigo-400/10 px-4 py-3 text-sm text-indigo-100">{webcamMessage}</div>}
         {webcamStatus?.last_error && <div className="mt-3 rounded-xl border border-rose-400/20 bg-rose-400/10 px-4 py-3 text-sm text-rose-200">{webcamStatus.last_error}</div>}
-        {webcamStatus?.running && <div className="mt-4 grid gap-4 lg:grid-cols-[1.3fr_1fr]">
-          <div className="overflow-hidden rounded-xl border border-white/10 bg-slate-950">
-            <img src={streamUrl} crossOrigin="use-credentials" alt="Annotated laptop webcam stream" className="aspect-video w-full object-contain" />
-          </div>
-          <div className="space-y-2">
-            <div className="text-xs font-bold uppercase tracking-wider text-slate-500">
-              {webcamStatus.operation_mode ?? 'Observation'} · {webcamStatus.latest_result?.status ?? 'Waiting for inference'}
-            </div>
-            {webcamStatus.latest_result?.plates.length
-              ? webcamStatus.latest_result.plates.map((plate, index) => (
-                <div key={`${plate.normalized_plate}-${index}`} className="rounded-xl border border-white/10 bg-white/[0.03] p-3">
-                  <div className="font-bold text-white">{plate.normalized_plate || plate.raw_text || 'Unrecognized plate'}</div>
-                  <div className="mt-1 text-xs text-slate-400">Plate {plate.detection_confidence.toFixed(3)} · OCR {plate.confidence.toFixed(3)} · {plate.status}</div>
-                  {plate.parking_action && <div className="mt-2 text-sm font-bold text-indigo-200">{plate.parking_action.status}{plate.parking_action.slot ? ` · slot ${plate.parking_action.slot}` : ''}{plate.parking_action.payment_status === 'PENDING' ? ` · ৳${Number(plate.parking_action.net_amount ?? 0).toFixed(2)} pending` : ''}</div>}
-                  {plate.parking_action?.detail && <p className="mt-1 text-xs text-slate-400">{plate.parking_action.detail}</p>}
-                </div>
-              ))
-              : <p className="rounded-xl border border-dashed border-white/10 p-4 text-sm text-slate-500">No plate results yet. No transaction is created without a genuine detection.</p>}
-          </div>
-        </div>}
+        {webcamStatus?.running && <p className="mt-3 text-sm text-slate-300">Webcam is running in {webcamStatus.operation_mode ?? 'observation'} mode. View the annotated stream and confirm detections from <Link to="/monitor" className="font-bold text-indigo-300 underline">CCTV Monitor</Link>.</p>}
       </section>
 
       <div className="mt-8 grid gap-6 xl:grid-cols-[1.15fr_1fr]">

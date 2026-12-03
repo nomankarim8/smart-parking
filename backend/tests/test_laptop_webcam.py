@@ -4,6 +4,7 @@ import time
 import cv2
 import numpy as np
 import pytest
+from fastapi import HTTPException
 
 from app.cameras.stream import SharedCameraCaptureManager
 from app.cameras.webcam import (
@@ -52,7 +53,19 @@ class FakeInference:
         return {"status": "PLATE_MODEL_MISSING", "vehicles": [], "plates": []}
 
 
+def mock_device_process_lock(monkeypatch):
+    monkeypatch.setattr(
+        "app.cameras.stream._DeviceProcessLock.acquire",
+        lambda _self: True,
+    )
+    monkeypatch.setattr(
+        "app.cameras.stream._DeviceProcessLock.release",
+        lambda _self: None,
+    )
+
+
 def test_laptop_webcam_starts_once_processes_frames_and_releases_capture(monkeypatch):
+    mock_device_process_lock(monkeypatch)
     manager = SharedCameraCaptureManager()
     captures = []
     inference = FakeInference()
@@ -87,6 +100,7 @@ def test_laptop_webcam_starts_once_processes_frames_and_releases_capture(monkeyp
 
 
 def test_laptop_webcam_reports_camera_open_failure(monkeypatch):
+    mock_device_process_lock(monkeypatch)
     manager = SharedCameraCaptureManager()
     captures = []
 
@@ -114,22 +128,130 @@ def test_laptop_webcam_reports_camera_open_failure(monkeypatch):
     assert all(capture.release_count == 1 for capture in captures)
 
 
-def test_automatic_webcam_mode_refuses_to_start_without_plate_model():
+def test_detection_only_webcam_starts_with_missing_plate_model(monkeypatch):
+    mock_device_process_lock(monkeypatch)
+    manager = SharedCameraCaptureManager()
+
+    class MissingPlateInference:
+        vehicle_detector = object()
+        detector = None
+        _vehicle_detector_error = None
+        _detector_error = None
+
+        def process_frame(self, frame, recognition_cache=None):
+            return {"status": "PLATE_MODEL_MISSING", "vehicles": [], "plates": []}
+
+    captures = []
+
+    def open_capture(*_args):
+        capture = FakeCapture()
+        captures.append(capture)
+        return capture
+
+    monkeypatch.setattr("app.cameras.stream.platform.system", lambda: "Linux")
+    monkeypatch.setattr("app.cameras.stream.cv2.VideoCapture", open_capture)
+    monkeypatch.setattr(settings, "WEBCAM_INDEX", 0)
+    monkeypatch.setattr(settings, "WEBCAM_INFERENCE_INTERVAL_SECONDS", 0.01)
+    monkeypatch.setattr(settings, "WEBCAM_STOP_TIMEOUT_SECONDS", 1)
+    monkeypatch.setattr(settings, "AUTO_ACTION_ENABLED", False)
+    service = LaptopWebcamService(manager, MissingPlateInference())
+
+    started = service.start("ENTRY", camera_id=1, operator_id=1)
+    assert started["operation_mode"] == "ENTRY"
+    assert started["auto_action_enabled"] is False
+    assert service.wait_for_first_frame(2), service.status()
+    result = service.status()["latest_result"]
+    assert result["status"] == "PLATE_MODEL_MISSING"
+    assert result["plates"] == []
+    assert service.stop()["state"] == "STOPPED"
+    assert captures[0].release_count == 1
+
+
+def test_automatic_webcam_mode_refuses_to_start_without_plate_model(monkeypatch):
     manager = SharedCameraCaptureManager()
 
     class MissingPlateInference:
         vehicle_detector = object()
         detector = None
 
+    monkeypatch.setattr(settings, "AUTO_ACTION_ENABLED", True)
     service = LaptopWebcamService(manager, MissingPlateInference())
-
     with pytest.raises(WebcamAutomationUnavailable, match="both vehicle and license-plate models"):
         service.start("ENTRY", camera_id=1, operator_id=1)
 
     assert manager.health(-1)["state"] == "OFFLINE"
 
 
+def test_manual_confirmation_uses_server_held_candidate_and_allows_invalid_plate_retry(monkeypatch):
+    class FakeAutomation:
+        def __init__(self):
+            self.calls = []
+            self.results = [
+                {"status": "INVALID_PLATE", "detail": "Plate correction is invalid."},
+                {"status": "ENTRY_CREATED", "record_id": 12},
+            ]
+
+        def confirm_detection(self, *args):
+            self.calls.append(args)
+            return self.results.pop(0)
+
+    monkeypatch.setattr(settings, "AUTO_ACTION_ENABLED", False)
+    automation = FakeAutomation()
+    service = LaptopWebcamService(
+        SharedCameraCaptureManager(),
+        FakeInference(),
+        automation,
+    )
+    worker_release = threading.Event()
+    worker = threading.Thread(target=worker_release.wait, daemon=True)
+    worker.start()
+    service._thread = worker
+    service._state = "RUNNING"
+    service._operation_mode = "ENTRY"
+    service._operation_camera_id = 4
+    service._worker_session_id = "test-session"
+    service._remember_pending_confirmation(
+        "server-candidate-123",
+        "ENTRY",
+        4,
+        {"raw_text": "untrusted client text", "normalized_plate": ""},
+        0.91,
+    )
+
+    try:
+        invalid = service.confirm_detection(
+            "server-candidate-123",
+            7,
+            "not a valid plate",
+        )
+        assert invalid["confirmation_result"]["status"] == "INVALID_PLATE"
+        assert service.status()["pending_confirmation_count"] == 1
+
+        confirmed = service.confirm_detection(
+            "server-candidate-123",
+            7,
+            "DHAKA METRO GA 12-3456",
+        )
+        assert confirmed["confirmation_result"]["status"] == "ENTRY_CREATED"
+        assert automation.calls[0][0:3] == ("ENTRY", 4, 7)
+        assert automation.calls[0][3]["raw_text"] == "untrusted client text"
+        assert automation.calls[0][-1] == "not a valid plate"
+        assert automation.calls[1][-1] == "DHAKA METRO GA 12-3456"
+        assert service.status()["pending_confirmation_count"] == 0
+        with pytest.raises(HTTPException) as exc_info:
+            service.confirm_detection(
+                "server-candidate-123",
+                7,
+                "DHAKA METRO GA 12-3456",
+            )
+        assert exc_info.value.status_code == 404
+    finally:
+        worker_release.set()
+        worker.join(timeout=1)
+
+
 def test_webcam_worker_skips_captured_frames(monkeypatch):
+    mock_device_process_lock(monkeypatch)
     manager = SharedCameraCaptureManager()
     captures = []
     inference = FakeInference()

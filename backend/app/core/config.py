@@ -36,6 +36,8 @@ class Settings(BaseSettings):
     WEBCAM_INFERENCE_INTERVAL_SECONDS: float = 0.5
     WEBCAM_PLATE_RECOGNITION_COOLDOWN_SECONDS: float = 10.0
     WEBCAM_PARKING_ACTION_COOLDOWN_SECONDS: float = 30.0
+    WEBCAM_CONFIRMATION_TTL_SECONDS: float = 30.0
+    AUTO_ACTION_ENABLED: bool = False
     WEBCAM_TRACK_TTL_SECONDS: float = 3.0
     WEBCAM_START_TIMEOUT_SECONDS: float = 8.0
     WEBCAM_STOP_TIMEOUT_SECONDS: float = 5.0
@@ -107,6 +109,7 @@ class Settings(BaseSettings):
         if (
             self.WEBCAM_PLATE_RECOGNITION_COOLDOWN_SECONDS <= 0
             or self.WEBCAM_PARKING_ACTION_COOLDOWN_SECONDS <= 0
+            or self.WEBCAM_CONFIRMATION_TTL_SECONDS <= 0
             or self.WEBCAM_TRACK_TTL_SECONDS <= 0
         ):
             raise RuntimeError("Webcam recognition/action cooldowns and track TTL must be greater than zero.")

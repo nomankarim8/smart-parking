@@ -35,11 +35,13 @@ def entry(payload:EntryIn,db:Session=Depends(get_db),user=Depends(require_roles(
     parsed = parse_plate(source_text)
     if payload.ocr_confidence is not None and (
         payload.ocr_confidence < settings.OCR_CONFIDENCE_THRESHOLD or not parsed.get("valid")
-    ):
+    ) and not payload.manual_confirmation:
         raise HTTPException(
             409,
             "Plate recognition requires manual verification before vehicle entry.",
         )
+    if payload.manual_confirmation and not parsed.get("valid"):
+        raise HTTPException(409, "A valid Bangladesh plate is required for manual confirmation.")
     plate = parsed["normalized_plate"] or normalize(payload.license_plate)
     resolved_category_id = payload.category_id
     if parsed.get("vehicle_category"):
@@ -104,10 +106,16 @@ def entry(payload:EntryIn,db:Session=Depends(get_db),user=Depends(require_roles(
             vehicle_category=parsed.get("vehicle_category"),
             confidence=payload.ocr_confidence or 0,
             image_url=payload.plate_image_url,
-            verification_status="AUTO_ACCEPTED" if (payload.ocr_confidence or 0) >= settings.ALPR_CONFIDENCE_THRESHOLD and parsed.get("valid") else "MANUAL_REQUIRED",
+            verification_status=(
+                "MANUAL_CONFIRMED"
+                if payload.manual_confirmation
+                else "AUTO_ACCEPTED"
+                if (payload.ocr_confidence or 0) >= settings.ALPR_CONFIDENCE_THRESHOLD and parsed.get("valid")
+                else "MANUAL_REQUIRED"
+            ),
         ))
     create_notification(db,"Parking session started",f"{plate} entered and was assigned slot {slot.slot_number}.","INFO",user.user_id)
-    record_activity(db,user.user_id,"PARKING_SESSION_STARTED","PARKING_RECORD",record.record_id,{"plate_number":plate,"slot":slot.slot_number,"blacklist_alert":False})
+    record_activity(db,user.user_id,"PARKING_SESSION_STARTED","PARKING_RECORD",record.record_id,{"plate_number":plate,"slot":slot.slot_number,"blacklist_alert":False,"manual_confirmation":payload.manual_confirmation})
     try:
         db.commit()
     except IntegrityError as exc:
@@ -128,11 +136,13 @@ def exit_vehicle(payload:ExitIn,db:Session=Depends(get_db),user=Depends(require_
     if payload.ocr_confidence is not None and (
         payload.ocr_confidence < settings.OCR_CONFIDENCE_THRESHOLD
         or not parsed.get("valid")
-    ):
+    ) and not payload.manual_confirmation:
         raise HTTPException(
             409,
             "Plate recognition requires manual verification before vehicle exit.",
         )
+    if payload.manual_confirmation and not parsed.get("valid"):
+        raise HTTPException(409, "A valid Bangladesh plate is required for manual confirmation.")
     plate=parsed["normalized_plate"] if parsed.get("valid") else normalize(payload.license_plate)
     vehicle=db.query(Vehicle).filter_by(normalized_plate=plate).first()
     if not vehicle: raise HTTPException(404,"Vehicle not found")
@@ -185,7 +195,9 @@ def exit_vehicle(payload:ExitIn,db:Session=Depends(get_db),user=Depends(require_
             confidence=payload.ocr_confidence or 0,
             image_url=payload.exit_image_url,
             verification_status=(
-                "AUTO_ACCEPTED"
+                "MANUAL_CONFIRMED"
+                if payload.manual_confirmation
+                else "AUTO_ACCEPTED"
                 if payload.ocr_confidence is not None
                 and payload.ocr_confidence >= settings.ALPR_CONFIDENCE_THRESHOLD
                 and parsed.get("valid")
@@ -204,7 +216,7 @@ def exit_vehicle(payload:ExitIn,db:Session=Depends(get_db),user=Depends(require_
     create_notification(db,"Parking exit pending payment" if not no_charge else "Parking session ended",f"{vehicle.plate_number} "+("exited from" if no_charge else "is awaiting payment for") + f" slot {slot.slot_number}. "+("No payment was due." if no_charge else f"A payment of ৳{net:.2f} is due; the slot remains occupied until payment is confirmed."),"INFO" if no_charge else "WARNING",user.user_id)
     if not no_charge:
         create_notification(db,"Payment due",f"৳{net:.2f} is due for parking record #{record.record_id} ({vehicle.plate_number}).","WARNING",user.user_id)
-    record_activity(db,user.user_id,"PARKING_SESSION_ENDED","PARKING_RECORD",record.record_id,{"plate_number":vehicle.plate_number,"slot":slot.slot_number,"payment_due":net})
+    record_activity(db,user.user_id,"PARKING_SESSION_ENDED","PARKING_RECORD",record.record_id,{"plate_number":vehicle.plate_number,"slot":slot.slot_number,"payment_due":net,"manual_confirmation":payload.manual_confirmation})
     db.commit()
     return {"record_id":record.record_id,"license_plate":vehicle.plate_number,"slot":slot.slot_number,"entry_time":record.entry_time,"exit_time":exit_time,"duration_minutes":details["minutes"],"gross_amount":details["amount"],"discount_amount":discount,"net_amount":net,"payment_status":pm.payment_status.value,"payment_method":payment_method.value}
 @router.get("/active")

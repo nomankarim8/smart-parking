@@ -182,6 +182,64 @@ def test_camera_uncertain_plate_requires_operator_and_writes_nothing():
     engine.dispose()
 
 
+def test_operator_confirmation_creates_entry_and_records_manual_verification():
+    engine, factory, operator_id, camera_id, _ = build_db()
+    automation = CameraParkingAutomation(factory)
+    outcome = automation.confirm_detection(
+        "ENTRY",
+        camera_id,
+        operator_id,
+        recognized_plate(
+            "uncertain OCR",
+            "CAR",
+            confidence=0.31,
+            verification_required=True,
+        ),
+        0.42,
+        "DHAKA METRO GA 12-3456",
+    )
+
+    assert outcome["status"] == "ENTRY_CREATED"
+    with factory() as db:
+        vehicle = db.query(Vehicle).filter_by(
+            normalized_plate="DHAKA METRO GA 12-3456"
+        ).one()
+        record = db.query(ParkingRecord).filter_by(
+            vehicle_id=vehicle.vehicle_id
+        ).one()
+        detection = db.query(PlateDetection).filter_by(
+            parking_record_id=record.record_id
+        ).one()
+        assert detection.verification_status == "MANUAL_CONFIRMED"
+        assert detection.raw_text == "DHAKA METRO GA 12-3456"
+        assert float(detection.confidence) == 0.31
+        activity = db.query(ActivityLog).filter_by(
+            action="PARKING_SESSION_STARTED",
+            entity_id=record.record_id,
+        ).one()
+        assert activity.details["manual_confirmation"] is True
+    engine.dispose()
+
+
+def test_operator_confirmation_rejects_invalid_plate_without_creating_records():
+    engine, factory, operator_id, camera_id, _ = build_db()
+    automation = CameraParkingAutomation(factory)
+    outcome = automation.confirm_detection(
+        "ENTRY",
+        camera_id,
+        operator_id,
+        recognized_plate("uncertain OCR", "CAR", verification_required=True),
+        0.42,
+        "not a valid plate",
+    )
+
+    assert outcome["status"] == "INVALID_PLATE"
+    with factory() as db:
+        assert db.query(Vehicle).count() == 0
+        assert db.query(ParkingRecord).count() == 0
+    engine.dispose()
+
+
 def test_camera_full_capacity_rolls_back_new_vehicle():
     engine, factory, operator_id, camera_id, _ = build_db()
     automation = CameraParkingAutomation(factory)
@@ -352,4 +410,47 @@ def test_webcam_start_requires_matching_usb_gate_camera(monkeypatch):
             json={"mode": "EXIT", "camera_id": entry_camera_id},
         )
         assert wrong_mode.status_code == 422
+    engine.dispose()
+
+
+def test_webcam_confirmation_endpoint_uses_authenticated_operator(monkeypatch):
+    engine, factory, operator_id, _, _ = build_db()
+    operator = SimpleNamespace(
+        user_id=operator_id,
+        role=SimpleNamespace(role_name="ADMIN"),
+    )
+
+    class FakeWebcamService:
+        def __init__(self):
+            self.confirmation = None
+
+        def confirm_detection(self, candidate_id, user_id, confirmed_plate):
+            self.confirmation = (candidate_id, user_id, confirmed_plate)
+            return {"confirmation_result": {"status": "ENTRY_CREATED"}}
+
+    service = FakeWebcamService()
+    monkeypatch.setattr(cameras, "laptop_webcam_service", service)
+    app = FastAPI()
+
+    def get_test_db():
+        with factory() as db:
+            yield db
+
+    app.include_router(cameras.router, prefix="/cameras")
+    app.dependency_overrides[get_db] = get_test_db
+    app.dependency_overrides[current_user] = lambda: operator
+    with TestClient(app) as client:
+        response = client.post(
+            "/cameras/webcam/confirm",
+            json={
+                "candidate_id": "server-held-candidate-123",
+                "confirmed_plate": "DHAKA METRO GA 12-3456",
+            },
+        )
+    assert response.status_code == 200
+    assert service.confirmation == (
+        "server-held-candidate-123",
+        operator_id,
+        "DHAKA METRO GA 12-3456",
+    )
     engine.dispose()

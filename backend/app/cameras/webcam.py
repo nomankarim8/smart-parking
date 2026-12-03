@@ -1,10 +1,13 @@
 from copy import deepcopy
 from dataclasses import dataclass
+import hashlib
 import threading
 import time
+from uuid import uuid4
 
 import cv2
 import numpy as np
+from fastapi import HTTPException
 
 from app.cameras.stream import SharedCameraCaptureManager, camera_capture_manager
 from app.core.config import settings
@@ -214,6 +217,8 @@ class LaptopWebcamService:
         self._operation_mode: ParkingMode | None = None
         self._operation_camera_id: int | None = None
         self._operator_id: int | None = None
+        self._worker_session_id: str | None = None
+        self._pending_confirmations: dict[str, dict] = {}
         self._state = "STOPPED"
         self._last_error: str | None = None
         self._latest_result: dict | None = None
@@ -241,7 +246,7 @@ class LaptopWebcamService:
                 raise WebcamModeConflict(
                     "The laptop webcam is already running in a different mode; stop it before switching."
                 )
-            if mode is not None:
+            if mode is not None and settings.AUTO_ACTION_ENABLED:
                 if mode not in {"ENTRY", "EXIT"} or camera_id is None or operator_id is None:
                     raise ValueError("Automatic webcam mode requires an ENTRY/EXIT role, camera, and operator.")
                 if (
@@ -269,6 +274,8 @@ class LaptopWebcamService:
             self._operation_mode = mode
             self._operation_camera_id = camera_id
             self._operator_id = operator_id
+            self._worker_session_id = uuid4().hex
+            self._pending_confirmations.clear()
             self._state = "STARTING"
             self._last_error = None
             self._latest_result = None
@@ -297,6 +304,7 @@ class LaptopWebcamService:
                 self._operation_mode = None
                 self._operation_camera_id = None
                 self._operator_id = None
+                self._pending_confirmations.clear()
                 return self.status()
             self._state = "STOPPING"
             if stop_event is not None:
@@ -311,6 +319,7 @@ class LaptopWebcamService:
                 self._operation_mode = None
                 self._operation_camera_id = None
                 self._operator_id = None
+                self._pending_confirmations.clear()
         return self.status()
 
     def status(self) -> dict:
@@ -326,6 +335,8 @@ class LaptopWebcamService:
             last_processed_frame_sequence = self._last_processed_frame_sequence
             operation_mode = self._operation_mode
             operation_camera_id = self._operation_camera_id
+            auto_action_enabled = settings.AUTO_ACTION_ENABLED
+            pending_confirmation_count = len(self._pending_confirmations)
         camera_health = self._capture_manager.health(_WEBCAM_CAPTURE_ID)
         return {
             "state": state,
@@ -341,6 +352,8 @@ class LaptopWebcamService:
             "last_processed_frame_sequence": last_processed_frame_sequence,
             "operation_mode": operation_mode,
             "operation_camera_id": operation_camera_id,
+            "auto_action_enabled": auto_action_enabled,
+            "pending_confirmation_count": pending_confirmation_count,
             "frame_skip": settings.WEBCAM_FRAME_SKIP,
             "recognition_cooldown_seconds": settings.WEBCAM_PLATE_RECOGNITION_COOLDOWN_SECONDS,
             "models": {
@@ -358,6 +371,109 @@ class LaptopWebcamService:
                 ),
             },
         }
+
+    def confirm_detection(
+        self,
+        candidate_id: str,
+        operator_id: int,
+        confirmed_plate: str,
+    ) -> dict:
+        if settings.AUTO_ACTION_ENABLED:
+            raise HTTPException(409, "Operator confirmation is disabled while automatic actions are enabled.")
+        with self._lock:
+            if (
+                self._operation_mode is None
+                or self._operation_camera_id is None
+                or self._thread is None
+                or not self._thread.is_alive()
+                or self._state != "RUNNING"
+            ):
+                raise HTTPException(409, "Start the webcam in ENTRY or EXIT mode before confirming a detection.")
+            self._expire_pending_confirmations_locked()
+            candidate = self._pending_confirmations.get(candidate_id)
+            if candidate is None:
+                raise HTTPException(404, "This webcam detection is no longer available for confirmation.")
+            if candidate["processing"]:
+                raise HTTPException(409, "This webcam detection is already being confirmed.")
+            candidate["processing"] = True
+            mode = candidate["mode"]
+            camera_id = candidate["camera_id"]
+            detection = candidate["detection"]
+            vehicle_confidence = candidate["vehicle_confidence"]
+
+        outcome = None
+        try:
+            outcome = self._parking_automation.confirm_detection(
+                mode,
+                camera_id,
+                operator_id,
+                detection,
+                vehicle_confidence,
+                confirmed_plate,
+            )
+        finally:
+            with self._lock:
+                current = self._pending_confirmations.get(candidate_id)
+                if outcome is not None and outcome.get("status") != "INVALID_PLATE":
+                    self._pending_confirmations.pop(candidate_id, None)
+                elif current is not None:
+                    current["processing"] = False
+                if self._latest_result:
+                    for plate in self._latest_result.get("plates", []):
+                        if plate.get("candidate_id") == candidate_id and outcome is not None:
+                            plate["parking_action"] = outcome
+
+        return {
+            "confirmation_result": outcome,
+            **self.status(),
+        }
+
+    def _expire_pending_confirmations_locked(self) -> None:
+        now = time.monotonic()
+        expired = [
+            candidate_id
+            for candidate_id, candidate in self._pending_confirmations.items()
+            if candidate["expires_at"] <= now
+        ]
+        for candidate_id in expired:
+            self._pending_confirmations.pop(candidate_id, None)
+
+    def _candidate_id(self, plate: dict, plate_index: int) -> str:
+        track_id = str(plate.get("plate_track_id") or f"plate-{plate_index}")
+        identity = "\0".join(
+            (
+                track_id,
+                str(plate.get("normalized_plate") or ""),
+                str(plate.get("raw_text") or ""),
+            )
+        )
+        fingerprint = hashlib.sha256(identity.encode("utf-8")).hexdigest()[:16]
+        return f"{self._worker_session_id}:{track_id}:{fingerprint}"
+
+    def _remember_pending_confirmation(
+        self,
+        candidate_id: str,
+        mode: ParkingMode,
+        camera_id: int,
+        detection: dict,
+        vehicle_confidence: float,
+    ) -> None:
+        with self._lock:
+            self._expire_pending_confirmations_locked()
+            self._pending_confirmations[candidate_id] = {
+                "mode": mode,
+                "camera_id": camera_id,
+                "detection": deepcopy(detection),
+                "vehicle_confidence": vehicle_confidence,
+                "expires_at": time.monotonic() + settings.WEBCAM_CONFIRMATION_TTL_SECONDS,
+                "processing": False,
+            }
+            if len(self._pending_confirmations) > 100:
+                oldest = min(
+                    self._pending_confirmations,
+                    key=lambda key: self._pending_confirmations[key]["expires_at"],
+                )
+                self._pending_confirmations.pop(oldest, None)
 
     def wait_for_first_frame(self, timeout: float) -> bool:
         deadline = time.monotonic() + timeout
@@ -437,13 +553,13 @@ class LaptopWebcamService:
             text = plate.get("normalized_plate") or plate.get("raw_text") or plate.get("status", "OCR_PENDING")
             if not text.isascii():
                 text = plate.get("normalized_plate") or plate.get("status", "OCR_PENDING")
+            action = plate.get("parking_action")
+            if action:
+                text = f"{text} - {action['status']}"
             label = (
                 f"DET {plate['detection_confidence']:.3f} "
                 f"OCR {plate['confidence']:.3f} {text}"
             )
-            action = plate.get("parking_action")
-            if action:
-                text = f"{text} - {action['status']}"
             draw_label(x1, y1, label, color)
 
         status_parts = ["WEBCAM", result.get("status", "PROCESSING")]
@@ -515,18 +631,33 @@ class LaptopWebcamService:
                     operator_id = self._operator_id
                 if operation_mode and operation_camera_id and operator_id:
                     vehicles = result.get("vehicles", [])
-                    for plate in result.get("plates", []):
+                    for plate_index, plate in enumerate(result.get("plates", [])):
                         vehicle_index = plate.get("vehicle_index")
                         vehicle_confidence = 0.0
                         if isinstance(vehicle_index, int) and 0 <= vehicle_index < len(vehicles):
                             vehicle_confidence = vehicles[vehicle_index].get("confidence", 0.0)
-                        plate["parking_action"] = self._parking_automation.process_detection(
-                            operation_mode,
-                            operation_camera_id,
-                            operator_id,
-                            plate,
-                            vehicle_confidence,
-                        )
+                        if settings.AUTO_ACTION_ENABLED:
+                            plate["parking_action"] = self._parking_automation.process_detection(
+                                operation_mode,
+                                operation_camera_id,
+                                operator_id,
+                                plate,
+                                vehicle_confidence,
+                            )
+                        else:
+                            candidate_id = self._candidate_id(plate, plate_index)
+                            self._remember_pending_confirmation(
+                                candidate_id,
+                                operation_mode,
+                                operation_camera_id,
+                                plate,
+                                vehicle_confidence,
+                            )
+                            plate["candidate_id"] = candidate_id
+                            plate["parking_action"] = {
+                                "status": "AWAITING_OPERATOR_CONFIRMATION",
+                                "detail": "Review or correct the plate, then confirm the parking action.",
+                            }
                 elif result.get("plates") and not operation_mode:
                     for plate in result["plates"]:
                         plate["parking_action"] = {"status": "OBSERVATION_ONLY"}

@@ -37,15 +37,29 @@ class CameraParkingAutomation:
         operator_id: int,
         detection: dict,
         vehicle_confidence: float,
+        manual_confirmation: bool = False,
+        confirmed_plate: str | None = None,
     ) -> dict:
-        raw_text = str(detection.get("raw_text") or "").strip()
+        raw_text = str(
+            confirmed_plate if manual_confirmation else detection.get("raw_text") or ""
+        ).strip()
         parsed = parse_plate(raw_text)
-        normalized_plate = str(detection.get("normalized_plate") or "").strip()
+        normalized_plate = (
+            parsed["normalized_plate"]
+            if manual_confirmation
+            else str(detection.get("normalized_plate") or "").strip()
+        )
         confidence = self._confidence(detection.get("confidence"))
         plate_confidence = self._confidence(detection.get("detection_confidence"))
         vehicle_confidence = self._confidence(vehicle_confidence)
 
-        if (
+        if manual_confirmation:
+            if not parsed.get("valid"):
+                return {
+                    "status": "INVALID_PLATE",
+                    "detail": "Enter a valid Bangladesh number plate before confirming this action.",
+                }
+        elif (
             detection.get("status") != "OCR_COMPLETE"
             or detection.get("verification_required") is not False
             or not parsed.get("valid")
@@ -65,7 +79,12 @@ class CameraParkingAutomation:
         category_name = parsed.get("vehicle_category")
         detected_category = str(detection.get("vehicle_type") or "").strip().upper()
         if mode == "ENTRY":
-            if category_name and detected_category and category_name != detected_category:
+            if (
+                not manual_confirmation
+                and category_name
+                and detected_category
+                and category_name != detected_category
+            ):
                 return {
                     "status": "MANUAL_CONFIRMATION_REQUIRED",
                     "detail": "Detected vehicle class conflicts with the plate-derived category.",
@@ -129,6 +148,7 @@ class CameraParkingAutomation:
                         ocr_confidence=confidence,
                         raw_ocr_text=raw_text,
                         ocr_language=detection.get("ocr_language"),
+                        manual_confirmation=manual_confirmation,
                         camera_id=camera_id,
                     ),
                     db,
@@ -148,6 +168,7 @@ class CameraParkingAutomation:
                         ocr_confidence=confidence,
                         raw_ocr_text=raw_text,
                         ocr_language=detection.get("ocr_language"),
+                        manual_confirmation=manual_confirmation,
                         camera_id=camera_id,
                     ),
                     db,
@@ -186,6 +207,31 @@ class CameraParkingAutomation:
 
         self._remember_action(key, outcome)
         return outcome
+
+    def confirm_detection(
+        self,
+        mode: ParkingMode,
+        camera_id: int,
+        operator_id: int,
+        detection: dict,
+        vehicle_confidence: float,
+        confirmed_plate: str,
+    ) -> dict:
+        parsed = parse_plate(confirmed_plate)
+        if not parsed.get("valid"):
+            return {
+                "status": "INVALID_PLATE",
+                "detail": "Enter a valid Bangladesh number plate before confirming this action.",
+            }
+        return self.process_detection(
+            mode,
+            camera_id,
+            operator_id,
+            detection,
+            vehicle_confidence,
+            manual_confirmation=True,
+            confirmed_plate=parsed["normalized_plate"],
+        )
 
     @staticmethod
     def _confidence(value) -> float:
