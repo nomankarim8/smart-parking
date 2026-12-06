@@ -1,7 +1,7 @@
 # Skipped Test Analysis
 
 ## Latest run
-
+ 
 Command: `python -m pytest -q -rs` from `backend`.
 
 The suite reported **117 passed, 4 skipped**. All four skips are in
