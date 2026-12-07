@@ -9,7 +9,7 @@ The suite reported **117 passed, 4 skipped**. All four skips are in
 
 > Set `MYSQL_TEST_DB_NAME` to a disposable database named
 > `smart_parking_test_*`.
-
+ 
 Skipped tests:
  
 1. `test_mysql_concurrent_same_vehicle_creates_at_most_one_active_session`
