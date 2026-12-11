@@ -11,7 +11,7 @@ The suite reported **117 passed, 4 skipped**. All four skips are in
 > `smart_parking_test_*`.
  
 Skipped tests:
- 
+  
 1. `test_mysql_concurrent_same_vehicle_creates_at_most_one_active_session`
 2. `test_mysql_concurrent_distinct_vehicles_do_not_overallocate_same_slot`
 3. `test_mysql_failed_entry_rolls_back_vehicle_insert`

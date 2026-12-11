@@ -21,3 +21,4 @@ ALPR notes:
 - Low-confidence or structurally invalid OCR is flagged for manual verification.
 - For full-vehicle automatic plate localization, place a compatible trained plate detector at ai-models/plate_yolo.pt.
  
+ 

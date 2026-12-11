@@ -12,7 +12,7 @@ camera-derived occupancy, external audit retention, full page-by-page browser
 coverage, official payment integrations, and Docker runtime remain unverified
 or incomplete. See [`docs/FINAL_SYSTEM_VERIFICATION.md`](docs/FINAL_SYSTEM_VERIFICATION.md)
 for the latest status.
-
+ 
 ## Verified
 
 | Area | Result | Evidence |

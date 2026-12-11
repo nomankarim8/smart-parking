@@ -1,7 +1,7 @@
 <div align="center">
 
 <img src="docs/assets/smart-parking-hero.svg" alt="Smart AI-Based Vehicle Parking Management System — Park smarter, manage intelligently" width="100%" />
-
+ 
 <br />
  
 [![FastAPI](https://img.shields.io/badge/API-FastAPI-009688?style=for-the-badge&logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)

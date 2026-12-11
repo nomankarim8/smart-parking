@@ -22,7 +22,7 @@ Run only:
 Then replace/review the backend and frontend files included in this ZIP. Restart the backend and frontend.
 
 ## C. Camera defaults
-
+ 
 - ENTRY-01 — Main Entry Gate — ENTRY — DEMO
 - EXIT-01 — Main Exit Gate — EXIT — DEMO
 - ZONE-A — Parking Zone A — PARKING_ZONE — DEMO
