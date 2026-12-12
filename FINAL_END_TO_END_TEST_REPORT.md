@@ -63,4 +63,3 @@ of the acceptance pass. The missing database was created without dropping or
 overwriting any existing database. No existing account credentials were
 available, so password bootstrap and browser login used a temporary local
 acceptance credential that was deleted after testing.
-
