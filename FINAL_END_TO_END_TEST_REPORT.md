@@ -1,7 +1,7 @@
 # Final End-to-End Test Report
 
 Updated: 2026-12-03
- 
+
 The browser, database backup/restore, and XAMPP MariaDB results below are from
 the earlier 2026-12-01 acceptance pass unless explicitly called out as
 current. The latest webcam integration regression and hardware check are
